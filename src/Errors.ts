@@ -3,10 +3,20 @@ export default class Errors<K extends string = string> {
 	// optional internal store kept for compatibility if needed
 	private store: Partial<Record<K, string>> = {}
 
-	record(errors: Record<string, string[]>) {
+	record(errors: Record<string, string | string[]>) {
 		Object.keys(errors)
 			.forEach(field => {
-				const msg = errors[field][0]
+				const value = errors[field]
+
+				// A field usually arrives with an array of messages, of which the first is the
+				// one shown. Indexing blindly would reduce a field that carries a single
+				// message as a plain string to its first character.
+				const msg = Array.isArray(value) ? value[0] : value
+
+				// An empty array, or anything that is not a message, leaves the field with
+				// nothing to render. Recorded anyway it would make `any()` report a failure
+				// that no input can show and no message describes.
+				if (typeof msg !== 'string') return
 
 				this.store[field as K] = msg;
 

@@ -17,13 +17,14 @@ the bug pass settles.
 
 ## Where this stands
 
-Scaffolded, and six bugs down. `npm test` (46 tests), `npm run lint` and `npm run typecheck`
+Scaffolded, and seven bugs down. `npm test` (51 tests), `npm run lint` and `npm run typecheck`
 all pass. Lint prints 31 `no-explicit-any` warnings deliberately; see the ESLint item.
 
-**Next up: `Errors.record` assuming every message is an array.** It pairs with the item above —
-both are about what arrives in the error bag — and it is the last of the small ones. After it,
-the `onFinally` ordering contradiction, then options spreading `undefined` over the defaults,
-which empties the bug list.
+**Next up: the `onFinally` ordering contradiction.** It is the only remaining bug that breaks a
+documented promise rather than an edge case, and it comes with a second defect in the same
+method — a handler that throws during `settle()` escapes as an unhandled rejection. Then the
+options `undefined` spread, and one bag-shape edge left behind by the two error-bag fixes, both
+small.
 
 **Not consumable by another project yet.** There is no entry point and no build output, so
 nothing can import it — see Packaging. That work is small, but the four breaking items should
@@ -128,8 +129,21 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       string's character indices and an array's positions, so `errors: 'oops'` would otherwise
       read as a populated bag and record fields named `0`, `1`, `2`. Five tests in
       `tests/validation.test.ts`, three failing first.
-- [ ] **`Errors.record` assumes every message is an array** — `src/Errors.ts:9`. A field whose
-      value is a plain string stores its first *character*. Normalize both shapes.
+- [x] **`Errors.record` assumes every message is an array.** Fixed by taking `value[0]` only
+      when the value is an array and the whole string otherwise, with the signature widened to
+      `Record<string, string | string[]>` — the old one said `string[]` while accepting anything,
+      since the call site reads `error.data.errors`, which is `any`. Anything that leaves the
+      field with no message — an empty array, a number, a null — is now skipped rather than
+      recorded as `undefined`, which used to make `any()` report a failure with nothing to show.
+      Five tests in `tests/Errors.test.ts`, four failing first.
+- [ ] **A bag whose every field is empty is the previous bug one level down.** `{ email: [] }`
+      passes `isFieldErrors` — it is a non-empty object — so it routes to `onValidation`, and
+      `record()` now correctly stores nothing from it. Same silent submit as `errors: {}`, one
+      level in. Either teach `isFieldErrors` to require a usable message, or decide the outcome
+      from what `record()` actually stored rather than from the shape that arrived — the second
+      is a single source of truth, but `FormError.from` cannot see the `Errors` instance today.
+      Settle it alongside the dual-storage collapse below. Not reachable from Laravel, which
+      never sends an empty array for a field.
 - [ ] **`onFinally` ordering breaks for handlers attached after settlement** —
       `src/Form.ts:147-163`. `flush()` drains the `finally` queue on every call, so a
       `onFinally` registered before the outcome runs ahead of an `onSuccess` registered
