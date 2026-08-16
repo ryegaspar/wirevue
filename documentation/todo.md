@@ -17,12 +17,13 @@ the bug pass settles.
 
 ## Where this stands
 
-Scaffolded, and four bugs down. `npm test` (36 tests), `npm run lint` and `npm run typecheck`
-all pass. Lint prints 32 `no-explicit-any` warnings deliberately; see the ESLint item.
+Scaffolded, and five bugs down. `npm test` (41 tests), `npm run lint` and `npm run typecheck`
+all pass. Lint prints 31 `no-explicit-any` warnings deliberately; see the ESLint item.
 
-**Next up: `get()` and `delete()` sending their payload as config.** It is the only remaining
-bug that is also breaking, so it belongs in the one pass that lands before the app migrates —
-and it needs the route audit noted at the bottom of this file before it can be called done.
+**Next up: the 422 that carries an empty error bag.** It is the one with real user impact left —
+a dead submit that surfaces no message anywhere, in either handler. After it, `Errors.record`
+storing a string message's first character, then the `onFinally` ordering contradiction and
+options spreading `undefined` over the defaults.
 
 **Not consumable by another project yet.** There is no entry point and no build output, so
 nothing can import it — see Packaging. That work is small, but the four breaking items should
@@ -95,11 +96,12 @@ and the app switches to consuming the package rather than keeping its copy. Two 
 
 ## Bugs
 
-- [ ] **`get()` and `delete()` send the payload as an axios config object** — `src/Form.ts:279`.
-      `axios.get(url, config)` / `axios.delete(url, config)` take config, not a body, so the
-      data is never sent — and a field named `url`, `method`, `params`, `headers`,
-      `baseURL`, `timeout`, or `data` silently reconfigures or redirects the request. Route
-      these two verbs through `params`.
+- [x] **`get()` and `delete()` send the payload as an axios config object.** Both now pass
+      `{ params: submitData }`. The `as any` on the client call went with it: narrowing the
+      action first means each branch calls a union of matching signatures, which TypeScript
+      resolves on its own, so the mismatch the cast was hiding is now stated in the code. Five
+      tests in `tests/verbs.test.ts`, four failing first — the sharpest showed axios being
+      handed `['url', 'baseURL', 'headers', 'timeout']` as its config.
 - [x] **Constructor and `reset()` alias `defaultData` into the live fields.** Fixed by a
       `snapshot()` helper, applied on construction and on every read of the defaults, so the
       defaults, the baseline and the live field are three independent copies. `defaultData`
@@ -233,7 +235,7 @@ Painful to change once published.
       thing in both repos. Dropped as app-only: `eslint-plugin-vue`, `better-tailwindcss`, the
       generated-file ignores, most browser globals. Two deliberate additions, both flagged in
       `eslint.config.js`:
-      - `@typescript-eslint/no-explicit-any` as a **warning** (29 of them). The escort config
+      - `@typescript-eslint/no-explicit-any` as a **warning** (31 of them). The escort config
         does not enable typescript-eslint's recommended set at all, so this never fires there.
         Kept because the response-typing and `FormError` items below are what retire them.
       - `no-trailing-spaces` + `eol-last`. **Worth porting back:** the escort `.editorconfig`
@@ -263,9 +265,13 @@ away once the breaking items have landed together — the `is_dirty` rename, `ge
 moving to `params`, whatever `inert()` and the duplicate-submit rule become, and the `Errors`
 storage collapse. Everything else on the list is additive and can follow at any time.
 
-Watch on the way over: `get()` and `delete()` have never actually sent their payload, so fixing
-that bug means those requests start carrying data the server has never received. Check what the
-affected routes do with it before assuming the fix is invisible.
+~~Watch on the way over: `get()` and `delete()` have never actually sent their payload, so fixing
+that bug means those requests start carrying data the server has never received.~~ **Checked, and
+there is nothing to watch:** the app calls `post` (25), `put` (22) and `patch` (3) and never
+calls `form.get()` or `form.delete()` at all, across all four form variables (`form`,
+`approveForm`, `rejectForm`, `reviewForm`). No route starts receiving anything, and the fix
+sweeps no call sites — so it is breaking on paper only. The ~55 direct `axios.delete` calls
+elsewhere do not go through the helper and are unaffected.
 
 **An app-side bug, not a package one: `InputNumber` only writes its model on blur.** PrimeVue 5
 routes typing through `updateValue` → `handleOnInput`, which emits an `input` event and nothing

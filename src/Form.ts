@@ -368,10 +368,15 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 			throw e
 		}
 
-		// `get` and `delete` take a request config where the other verbs take a body, so the
-		// union has no call signature all five satisfy. The cast hides that rather than
-		// resolving it: on those two verbs `submitData` is read as config and never sent.
-		const request = (this._client[action] as any)(route, submitData)
+		// `get` and `delete` take a request config where the other three take a body, so the
+		// fields go under `params` for those two. Handed over bare they are read as
+		// configuration instead: nothing reaches the server, and a field named `url`,
+		// `baseURL`, `headers` or `timeout` quietly redirects or rewrites the request.
+		const sent = action === 'get' || action === 'delete'
+			? this._client[action](route, { params: submitData })
+			: this._client[action](route, submitData)
+
+		const request = sent
 			.then((response: AxiosResponse) => {
 				if (config.resetAfterSuccess) {
 					this.reset()
