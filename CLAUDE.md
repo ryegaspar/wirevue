@@ -1,0 +1,85 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A Vue 3 form helper for Laravel back ends, being extracted into a standalone package. It holds
+field state, tracks dirtiness, submits over axios, records Laravel's 422 field errors against the
+fields that produced them, and returns a chainable outcome-named handle
+(`onSuccess` / `onValidation` / `onFailure` / `onFinally`).
+
+## Repository state
+
+There is no build tooling yet — no `package.json`, no bundler config, no test runner, no
+TypeScript config, and it is not a git repository. There are no build, lint, or test commands to
+run. `documentation/todo.md` lists the packaging work still to do (Vite lib mode with
+`external: ['axios', 'vue']`, `vue-tsc` for `.d.ts`, peer deps, tests, README, and choosing the
+published package name — the folder name `wirevue` is a placeholder).
+
+`src/Form.ts` and `src/Errors.ts` are **verbatim copies** of an internal "escort" app's
+`resources/js/Helpers/`. Line references in `documentation/todo.md` point at both. The app still
+runs its own copy; fixes made here need porting back, or the app switches to consuming the
+package. Keep line-level drift in mind when editing.
+
+## Read `documentation/todo.md` first
+
+It is the authoritative spec and backlog: settled architecture decisions with their rationale, a
+list of known bugs with exact line references, and the API changes to land before the first
+release. Most tasks in this repo are already itemised there. When a fix lands, tick its box and
+correct any line references that moved.
+
+## Settled decisions — do not relitigate
+
+- **axios is required, never abstracted.** Submits go on the consumer's *default* axios instance
+  (`import axios from 'axios'`), because axios interceptors are per-instance —
+  `axios.create()` starts with an empty chain, so a package-owned instance would silently orphan
+  the host app's 401/419 handling.
+- **`axios` and `vue` must be peerDependencies**, not dependencies. A nested copy would make "the
+  default instance" a different object from the consumer's, with no error.
+- **Never write to `axios.defaults`.** Anything the package needs goes in per-request config.
+
+Already rejected: a transport adapter interface, a bundled fetch/XHR client, a package-owned
+`axios.create()`, an `onSessionExpired` hook, and CSRF refresh-and-retry.
+
+## Architecture
+
+Two modules, ~380 lines total.
+
+**`src/Form.ts`**
+
+- `useForm(fields)` (default export) wraps `new Form(fields)` in Vue's `reactive()` and returns
+  `Form<T> & T` — every field is spliced onto the instance as an own property, so `form.email`
+  and `form.post(...)` sit on the same object. That is why a field named `data`, `submit`,
+  `errors`, etc. silently shadows the API (see the reserved-name item in the TODO).
+- `Form` keeps three views of the data: `defaultData` (what the form was constructed with, used
+  by `reset()`), `initialData` (the dirty-tracking baseline, re-snapshotted after every
+  successful submit), and the live fields on `this`. `data()` reassembles the live fields by
+  iterating `defaultData`'s keys, so **only keys present at construction are ever submitted**.
+  Snapshots currently use `JSON.parse(JSON.stringify(...))`, which is the root of several listed
+  bugs (`Date`, `File`/`Blob`, aliasing).
+- `submit()` drops — does not queue — a submit made while one is in flight, returning
+  `FormRequest.inert()`, so a double-click cannot fire twice or let the second submit's
+  `errors.clear()` wipe what the first recorded. `_processing` is released in `.finally()`
+  *before* any call-site handler runs, so a button bound to `processing` is already enabled when
+  a handler opens a dialog.
+- `FormError.from()` normalises every rejection: `status` and `data` are always present (a request
+  that never reached the server carries status 0 and an empty body). `isValidation` is a 422
+  *carrying field errors* — an endpoint that calls `abort(422, 'message')` is stating a business
+  rule and routes to `onFailure` instead.
+- `FormRequest` is the outcome router. Handlers are named after the outcome they answer to, so
+  none of them need to test what they were given. It attaches its own `.then` in the constructor,
+  so a failure never escapes as an unhandled rejection.
+
+**`src/Errors.ts`**
+
+`Errors` stores each field's *first* message twice — as an own property (so `form.errors.email`
+works in templates and `ErrorsFor<T>` types it) and in a private `store` (so `any()`/`all()` can
+enumerate). The two are synced only inside `record()`/`clear()`; collapsing them to one
+representation is a listed API change.
+
+## Conventions
+
+Tabs for indentation, single quotes, no semicolons except where ASI requires one. Comments in
+this codebase explain *why* a line is the way it is, usually naming the failure mode it prevents —
+match that register rather than narrating what the code does.
