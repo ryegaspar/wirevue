@@ -31,6 +31,20 @@ const submitDefaults: Required<SubmitOptions> = {
 }
 
 /**
+ * The options a caller actually set. An option is routinely `undefined` rather than absent —
+ * that is what forwarding an optional variable produces — and spreading it would override the
+ * default with nothing, because the key is present. Harmless only while every default is falsy;
+ * the first default that means anything else would be lost without a call site asking for it.
+ */
+function defined<O extends object>(options: O): Partial<O> {
+	return Object.fromEntries(
+		Object.entries(options).filter(([
+			, value
+		]) => value !== undefined)
+	) as Partial<O>
+}
+
+/**
  * Whether a response carries field errors to record against inputs, as opposed to an empty bag
  * or a bare message. The type is checked before the count because `Object.keys` reports a
  * string's character indices and an array's positions, either of which would otherwise pass for
@@ -410,7 +424,7 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 
 		const config = {
 			...submitDefaults,
-			...options
+			...defined(options)
 		}
 
 		this.errors.clear()

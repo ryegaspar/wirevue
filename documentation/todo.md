@@ -17,12 +17,21 @@ the bug pass settles.
 
 ## Where this stands
 
-Scaffolded, and eight bugs down. `npm test` (57 tests), `npm run lint` and `npm run typecheck`
-all pass. Lint prints 33 `no-explicit-any` warnings deliberately; see the ESLint item.
+**The bug list is clear.** Nine down, with one item left over that the fixes themselves turned
+up: a bag whose every field is empty, which routes to `onValidation` with nothing to record.
+`npm test` (61 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints 33
+`no-explicit-any` warnings deliberately; see the ESLint item.
 
-**Next up: options with `undefined` values overriding the defaults** — the last of the listed
-bugs, and a small one. After it the bug section is empty apart from the bag-shape edge the
-error-bag fixes left behind, and the work becomes the API changes and packaging.
+**Next up is a decision, not a fix.** Two routes from here, and they want taking in this order:
+
+1. **The breaking API changes**, since they are what the migration is waiting on — the
+   `is_dirty` rename (15 call sites), the `Errors` dual-storage collapse, and whatever
+   `inert()` and the drop-duplicate-submit rule become. They are listed as one pass on purpose.
+2. **Packaging**, which is the only thing standing between the package and being importable at
+   all, and is worth doing as the `file:` dependency dry run described above — it proves the
+   `exports` map before any call site moves.
+
+The empty-bag edge and the `console.error` hook are small and can ride along with either.
 
 **Not consumable by another project yet.** There is no entry point and no build output, so
 nothing can import it — see Packaging. That work is small, but the four breaking items should
@@ -167,9 +176,18 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       a swapped `File` field reads as permanently clean. Left deliberately: reference equality
       would flip them to permanently *dirty* instead, since `structuredClone` gives the baseline
       its own copy, and picking the right answer for `File` is part of the `FormData` item.
-- [ ] **Options with `undefined` values override the defaults** — `src/Form.ts:266-269`.
-      Spreading `{ resetAfterSuccess: undefined }` wins over the default, which bites when a
-      call site forwards an optional variable. Drop undefined before merging.
+- [x] **Options with `undefined` values override the defaults.** Fixed by a `defined()` filter
+      applied before the spread, so an option set to `undefined` means "not specified" — which
+      is what forwarding an optional variable from a call site produces.
+      **Landed without a failing test, deliberately: the bug is latent.** Both current options
+      have falsy defaults, and neither use site can tell `undefined` from the default —
+      `resetAfterSuccess` is read as `if (config.resetAfterSuccess)`, and `dataOverrides` is
+      spread, where `undefined` and `null` are both no-ops. So the four tests in
+      `tests/options.test.ts` pin the rule rather than demonstrate a break; they passed before
+      the fix as well, which was verified rather than assumed. What the fix actually buys is
+      removing a constraint: until now the merge silently required every option to have a falsy
+      default, and the first one that did not — `preserveErrors`, say — would have been lost
+      with nothing to point at.
 
 ## API changes to land before the first release
 
