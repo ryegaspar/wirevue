@@ -17,11 +17,12 @@ the bug pass settles.
 
 ## Where this stands
 
-Scaffolded, and three bugs down. `npm test` (24 tests), `npm run lint` and `npm run typecheck`
+Scaffolded, and four bugs down. `npm test` (33 tests), `npm run lint` and `npm run typecheck`
 all pass. Lint prints 32 `no-explicit-any` warnings deliberately; see the ESLint item.
 
-**Next up: `deepEqual`.** The clone fix turned its missing cycle guard from a loud throw at
-submit time into a quiet stack overflow on every re-render, so it is now the sharpest edge left.
+**Next up: `get()` and `delete()` sending their payload as config.** It is the only remaining
+bug that is also breaking, so it belongs in the one pass that lands before the app migrates —
+and it needs the route audit noted at the bottom of this file before it can be called done.
 
 **Not consumable by another project yet.** There is no entry point and no build output, so
 nothing can import it — see Packaging. That work is small, but the four breaking items should
@@ -129,13 +130,19 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       after it, contradicting the documented "runs after the handler for that outcome".
       Handlers that throw inside `flush()` during `settle()` also surface as unhandled
       rejections rather than reaching the caller.
-- [ ] **`deepEqual` edge cases** — `src/Form.ts:166`. No cycle guard (stack overflow), `NaN`
-      makes a field permanently dirty, and `['a']` compares equal to `{0: 'a'}`. Missing an
-      explicit `: boolean` return type. Prefer a small tested deep-equal over this one.
-      **Raised in priority by the clone fix:** a circular field used to throw at `submit()`,
-      loudly and before anything was sent. `structuredClone` accepts cycles, so one now reaches
-      `initialData` intact and the next `is_dirty` read — which happens on every re-render —
-      recurses until the stack goes. Worse failure, quieter cause. Do this one next.
+- [x] **`deepEqual` edge cases.** All four fixed in place rather than by swapping in a
+      dependency — the whole comparison is 30 lines and now has 9 tests of its own in
+      `tests/dirtiness.test.ts`. A `seen` map pairs each object with the one it is being
+      compared against, so a cycle compares as deep as the cycle and stops; `Object.is`
+      replaces `===`, so `NaN` no longer differs from itself; an `Array.isArray` mismatch is
+      unequal, so `['a']` stops matching `{0: 'a'}`; and the return type is explicit.
+      `Object.hasOwn` replaced `keys2.includes` on the way past, which drops the key walk from
+      quadratic — it runs on every re-render.
+      **What this did not fix:** anything with no own enumerable keys still compares *equal* to
+      anything else in the same position, because both sides yield `[]`. So a `Map`, a `Set` or
+      a swapped `File` field reads as permanently clean. Left deliberately: reference equality
+      would flip them to permanently *dirty* instead, since `structuredClone` gives the baseline
+      its own copy, and picking the right answer for `File` is part of the `FormData` item.
 - [ ] **Options with `undefined` values override the defaults** — `src/Form.ts:266-269`.
       Spreading `{ resetAfterSuccess: undefined }` wins over the default, which bites when a
       call site forwards an optional variable. Drop undefined before merging.
@@ -148,7 +155,10 @@ Painful to change once published.
       and `Blob` through intact, where the JSON round trip flattened them to `{}`. What is
       still missing is the encoding — detecting file fields, building `FormData` instead of a
       JSON body, the `_method` spoofing path for `PUT`/`PATCH` with files, and
-      `onUploadProgress` exposed.
+      `onUploadProgress` exposed. Carries the dirtiness question with it: two `File`s compare
+      equal to each other today (no own enumerable keys), so choosing a file never marks the
+      form dirty, and comparing by reference instead would make any file field permanently
+      dirty. See the `deepEqual` item.
 - [ ] **Response typing.** `submit()` returns a bare `FormRequest` (`FormRequest<any>`), so
       `onSuccess(data => ...)` is `any` everywhere. Thread `R` through: `post<TResponse>(...)`.
 - [ ] **Send the Laravel headers per request.** `Accept: application/json` and
@@ -231,8 +241,10 @@ Painful to change once published.
         fixer emits trailing spaces that the editor then silently strips — `eslint --fix` and
         the editor disagree about files nobody has touched.
 - [ ] Tests for the remaining bugs, written failing-first with each fix. The clone, aliasing
-      and stranded-`processing` ones are done — 11 tests in `tests/snapshots.test.ts`, each
-      verified to fail against the old behaviour before the fix went in. Worth keeping that
+      and stranded-`processing` ones are done — 11 tests in `tests/snapshots.test.ts` — as is
+      `deepEqual`, 9 tests in `tests/dirtiness.test.ts` (6 of them failing first: two stack
+      overflows, two `NaN`, two array-against-object). Each was verified to fail against the old
+      behaviour before the fix went in. Worth keeping that
       habit: the aliasing and `Date` bugs needed *separate* reverts to demonstrate, because a
       JSON round trip deep-copies just as well as `structuredClone` and would have made the
       aliasing tests pass for the wrong reason.

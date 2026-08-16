@@ -179,8 +179,19 @@ export class FormRequest<R = any> {
 	}
 }
 
-function deepEqual(obj1: any, obj2: any) {
-	if (obj1 === obj2) return true
+/**
+ * Structural comparison, used to decide whether a field still matches its baseline.
+ *
+ * `seen` pairs each object with the one it is currently being compared against. A field holding
+ * a reference back to itself — a node that knows its parent, say — otherwise recurses until the
+ * stack goes, and because dirtiness is read on every re-render that is a crash on sight rather
+ * than a crash on submit. Re-encountering a pair already under comparison means the cycle has
+ * closed in both values at the same point, which is as far as it can be told apart.
+ */
+function deepEqual(obj1: any, obj2: any, seen: Map<object, object> = new Map()): boolean {
+	// `Object.is` rather than `===`, so a `NaN` field is not counted as differing from itself
+	// and left permanently dirty.
+	if (Object.is(obj1, obj2)) return true
 
 	if (obj1 instanceof Date && obj2 instanceof Date) {
 		return obj1.getTime() === obj2.getTime()
@@ -190,13 +201,21 @@ function deepEqual(obj1: any, obj2: any) {
 		return false
 	}
 
+	// `Object.keys` reports an array's indices as string keys, so `['a']` and `{ 0: 'a' }` are
+	// indistinguishable below this line.
+	if (Array.isArray(obj1) !== Array.isArray(obj2)) return false
+
+	if (seen.get(obj1) === obj2) return true
+
+	seen.set(obj1, obj2)
+
 	const keys1 = Object.keys(obj1)
 	const keys2 = Object.keys(obj2)
 
 	if (keys1.length !== keys2.length) return false
 
 	for (const key of keys1) {
-		if (!keys2.includes(key) || !deepEqual(obj1[key], obj2[key])) {
+		if (!Object.hasOwn(obj2, key) || !deepEqual(obj1[key], obj2[key], seen)) {
 			return false
 		}
 	}
