@@ -5,7 +5,7 @@ import {
 	effect, nextTick
 } from 'vue'
 import { createClient } from '../support/client'
-import useForm from '../../src/Form'
+import useForm from '../../src/form'
 
 /**
  * Dirtiness is a deep comparison between the baseline and the live fields, and it is read on

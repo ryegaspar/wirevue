@@ -4,7 +4,7 @@ import {
 import {
 	describe, expect, it, vi
 } from 'vitest'
-import useForm from '../../src/Form'
+import useForm from '../../src/form'
 
 /**
  * Characterisation tests: they pin the behaviour callers depend on today, so that later

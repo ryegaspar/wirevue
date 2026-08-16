@@ -21,27 +21,35 @@ npm run test:watch
 npm run typecheck  # tsc --noEmit
 npm run lint       # eslint .
 npm run lint:fix
+npm run build      # vite lib build + tsc declarations into dist/
 ```
 
 Run a single test file with `npx vitest run tests/Form/Form.test.ts`, or a single case with
 `npx vitest run -t 'part of the test name'`.
 
-`npm run lint` exits clean but prints ~29 `no-explicit-any` **warnings**. That is deliberate:
+`npm run lint` exits clean but prints 33 `no-explicit-any` **warnings**. That is deliberate:
 they are tracked debt owned by the response-typing and `FormError` items in
 `documentation/todo.md`, and the count is meant to fall as those land. Do not silence them
 per-line.
 
 ## Repository state
 
-Scaffolded but not yet packaged, and not a git repository. Still missing: Vite lib mode with
-`external: ['axios', 'vue']`, `vue-tsc` for the `.d.ts` output, the `exports` map, a README, and
-a decision on the published name — `wirevue` is a placeholder, and `package.json` is marked
-`private` until then. `documentation/todo.md` tracks all of it.
+A git repository, tested, and packaged. The listed bugs are fixed and `npm run build` produces
+a consumable `dist/`; the breaking API changes are what remain before the app can migrate.
+`package.json` stays `private` — it blocks `npm publish`, not a `file:` or workspace install.
+`documentation/todo.md` tracks the rest.
 
-`src/Form.ts` and `src/Errors.ts` are **verbatim copies** of an internal "escort" app's
-`resources/js/Helpers/`. Line references in `documentation/todo.md` point at both. The app still
-runs its own copy; fixes made here need porting back, or the app switches to consuming the
-package. Keep line-level drift in mind when editing.
+**Modules are published as subpaths, and there is no root entry.** `wirevue/form` resolves to
+`src/form/index.ts`; `import ... from 'wirevue'` is meant to fail. A root barrel would re-export
+every module and so drag each one's types into consumers that never import it. A new module gets
+its own `src/<name>/` directory, its own `index.ts`, an `exports` entry, and a Vite `lib.entry`
+key of `'<name>/index'` so its output lands beside its declarations.
+
+`src/form/Form.ts` and `src/form/Errors.ts` began as verbatim copies of an internal "escort" app's
+`resources/js/Helpers/` and **have since diverged** — the bug fixes landed here and not there.
+The app still runs its own copy, so fixes made here need porting back, or the app switches to
+consuming the package. Line references in `documentation/todo.md` no longer point reliably at
+either copy: treat them as "roughly here, find the symbol".
 
 ## Read `documentation/todo.md` first
 
@@ -65,9 +73,9 @@ Already rejected: a transport adapter interface, a bundled fetch/XHR client, a p
 
 ## Architecture — the form module
 
-Two files, ~460 lines. This is all `src/` holds today.
+Two files behind `src/form/index.ts`, ~570 lines. This is all `src/` holds today.
 
-**`src/Form.ts`**
+**`src/form/Form.ts`**
 
 - `useForm(fields)` (default export) wraps `new Form(fields)` in Vue's `reactive()` and returns
   `Form<T> & T` — every field is spliced onto the instance as an own property, so `form.email`
@@ -77,8 +85,10 @@ Two files, ~460 lines. This is all `src/` holds today.
   by `reset()`), `initialData` (the dirty-tracking baseline, re-snapshotted after every
   successful submit), and the live fields on `this`. `data()` reassembles the live fields by
   iterating `defaultData`'s keys, so **only keys present at construction are ever submitted**.
-  Snapshots currently use `JSON.parse(JSON.stringify(...))`, which is the root of several listed
-  bugs (`Date`, `File`/`Blob`, aliasing).
+  Snapshots go through a `snapshot()` helper built on `structuredClone`, which keeps a `Date` a
+  `Date` and a `File` a `File` — a JSON round trip flattened both and left the field
+  permanently dirty. It throws on anything with no structured-clone representation, a function
+  most likely, so callers holding state across the call must release it before that escapes.
 - `submit()` drops — does not queue — a submit made while one is in flight, returning
   `FormRequest.inert()`, so a double-click cannot fire twice or let the second submit's
   `errors.clear()` wipe what the first recorded. `_processing` is released in `.finally()`
@@ -86,13 +96,15 @@ Two files, ~460 lines. This is all `src/` holds today.
   a handler opens a dialog.
 - `FormError.from()` normalises every rejection: `status` and `data` are always present (a request
   that never reached the server carries status 0 and an empty body). `isValidation` is a 422
-  *carrying field errors* — an endpoint that calls `abort(422, 'message')` is stating a business
-  rule and routes to `onFailure` instead.
+  carrying a *non-empty bag* of field errors — an endpoint that calls `abort(422, 'message')`,
+  or sends `errors: {}`, has nothing to mark against an input and routes to `onFailure` instead.
 - `FormRequest` is the outcome router. Handlers are named after the outcome they answer to, so
   none of them need to test what they were given. It attaches its own `.then` in the constructor,
-  so a failure never escapes as an unhandled rejection.
+  so a failure never escapes as an unhandled rejection. A flush triggered by a handler attached
+  after the outcome waits a microtask, so the rest of the chain lands before the `finally` queue
+  drains; handlers run behind a guard, so one that throws cannot skip the ones behind it.
 
-**`src/Errors.ts`**
+**`src/form/Errors.ts`**
 
 `Errors` stores each field's *first* message twice — as an own property (so `form.errors.email`
 works in templates and `ErrorsFor<T>` types it) and in a private `store` (so `any()`/`all()` can

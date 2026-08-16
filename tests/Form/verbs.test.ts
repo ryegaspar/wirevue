@@ -2,7 +2,7 @@ import {
 	describe, expect, it
 } from 'vitest'
 import { createClient } from '../support/client'
-import useForm from '../../src/Form'
+import useForm from '../../src/form'
 
 /**
  * `get` and `delete` take a request config where `post`, `put` and `patch` take a body. Handing

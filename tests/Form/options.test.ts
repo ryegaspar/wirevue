@@ -2,7 +2,7 @@ import {
 	describe, expect, it
 } from 'vitest'
 import { createClient } from '../support/client'
-import useForm from '../../src/Form'
+import useForm from '../../src/form'
 
 /**
  * Call sites forward optional variables into these options, so an option set to `undefined` is

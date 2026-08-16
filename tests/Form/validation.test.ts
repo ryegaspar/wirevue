@@ -4,7 +4,7 @@ import {
 import {
 	describe, expect, it, vi
 } from 'vitest'
-import useForm from '../../src/Form'
+import useForm from '../../src/form'
 
 /**
  * A 422 routes to `onValidation` only when it carries field errors to record. One that does

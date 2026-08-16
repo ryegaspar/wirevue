@@ -4,8 +4,7 @@ import {
 import {
 	describe, expect, it
 } from 'vitest'
-import Errors from '../../src/Errors'
-import useForm from '../../src/Form'
+import useForm, { Errors } from '../../src/form'
 
 /**
  * Laravel sends each field an array of messages, but the same shape is not guaranteed by

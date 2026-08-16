@@ -22,25 +22,22 @@ up: a bag whose every field is empty, which routes to `onValidation` with nothin
 `npm test` (61 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints 33
 `no-explicit-any` warnings deliberately; see the ESLint item.
 
-**Next up is a decision, not a fix.** Two routes from here, and they want taking in this order:
+**It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
+declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
+repo. See Packaging for what was verified rather than assumed.
 
-1. **The breaking API changes**, since they are what the migration is waiting on — the
-   `is_dirty` rename (15 call sites), the `Errors` dual-storage collapse, and whatever
-   `inert()` and the drop-duplicate-submit rule become. They are listed as one pass on purpose.
-2. **Packaging**, which is the only thing standing between the package and being importable at
-   all, and is worth doing as the `file:` dependency dry run described above — it proves the
-   `exports` map before any call site moves.
+**Next up: the breaking API changes**, which are what the migration is now waiting on — the
+`is_dirty` rename (15 call sites), the `Errors` dual-storage collapse, and whatever `inert()`
+and the drop-duplicate-submit rule become. They are listed as one pass on purpose: each costs a
+sweep through the app's call sites, and doing them separately means doing the sweep repeatedly.
 
-The empty-bag edge and the `console.error` hook are small and can ride along with either.
+The empty-bag edge and the `console.error` hook are small and can ride along with that pass.
 
-**Not consumable by another project yet.** There is no entry point and no build output, so
-nothing can import it — see Packaging. That work is small, but the four breaking items should
-land before any app actually adopts the package, or the call-site sweep happens twice.
-
-A cheap way to de-risk the plumbing without committing to the migration: do the packaging,
-add it to the consuming app as a `file:` dependency *alongside* its existing helper, and import
-it in one throwaway spot to prove resolution, types and the ESM build. Move no call sites. That
-way an `exports`-map problem surfaces now rather than in the middle of a rename sweep.
+Worth doing before or alongside it, now that the build exists: add the package to the consuming
+app as a `file:` dependency *alongside* its existing helper and import it in one throwaway spot.
+Move no call sites. The linked-consumer check already covers resolution, types and the ESM
+build, so what this adds is the app's own bundler and TypeScript config — which is where a
+remaining `exports`-map problem would surface, and better there than mid-sweep.
 
 ## Package scope
 
@@ -52,15 +49,19 @@ and may follow.
 These three are cheap now and expensive after the first publish, because anything that imports
 the package pins the layout and the `exports` shape:
 
-- [ ] **Directory layout.** `src/` is flat and form-only — `Form.ts`, `Errors.ts`. Modules want
-      their own directories behind a root barrel before anything depends on the paths.
-- [ ] **One entry or subpaths.** `import { useForm } from 'wirevue'` against
-      `import useForm from 'wirevue/form'`. Subpaths look right here: they keep a module's
-      dependencies away from consumers who never import it, which matters immediately because
-      `useDatatable` needs a PrimeVue type and the form module does not.
+- [x] **Directory layout.** One directory per module, each with its own `index.ts` as the entry:
+      `src/form/{Form,Errors,index}.ts`. `src/` has no root barrel, deliberately — see below.
+- [x] **One entry or subpaths. Settled: subpaths only,** `import useForm from 'wirevue/form'`.
+      There is no `.` entry at all, so `import ... from 'wirevue'` fails with
+      `ERR_PACKAGE_PATH_NOT_EXPORTED` rather than resolving to something. A root barrel would
+      have to re-export every module, which drags each module's types into consumers who never
+      import it — `useDatatable` needs a PrimeVue type and the form module does not. Adding a
+      `.` entry later is additive if a package-wide surface ever earns one.
 - [ ] **Peer dependencies are package-wide; npm has no per-module notion.** If PrimeVue becomes
       a peer for `useDatatable`, a form-only consumer gets asked for it too. Either declare it
       optional through `peerDependenciesMeta`, or inline the one type and avoid the dependency.
+      Subpaths make this easier but do not solve it: they keep the *type graph* apart, while the
+      install prompt is still package-wide.
 
 `useDatatable` is coupled to the app at exactly two type positions, each used once, so neither
 is structural — but both must go before it can be extracted:
@@ -260,14 +261,26 @@ Painful to change once published.
 - [x] `package.json`: `peerDependencies` for `axios` (`^1.0.0`) and `vue` (`^3.0.0`), both
       also in `devDependencies`. No runtime `dependencies`. Marked `private` until the name
       is settled.
-- [ ] Vite lib mode with `external: ['axios', 'vue']`. `vite.config.ts` exists but carries
-      only the `test` block so far.
-- [ ] **Entry points — the one hard blocker on consumption.** No `exports`, `main`, `module`,
-      `types` or `files` today, and no build output, so `import useForm from 'wirevue'` cannot
-      resolve. Shipping raw `src/*.ts` is not a way round it either: Vite does not transpile
-      TypeScript inside `node_modules`.
-- [ ] `.d.ts` output. Plain `tsc --emitDeclarationOnly` is enough — `vue-tsc` exists to pull
-      types out of `.vue` SFCs and this package has none.
+- [x] Vite lib mode, ESM only, `external: ['axios', 'vue']`. Verified externalised rather than
+      assumed: the built file opens with `import m from "axios"` and carries none of axios's own
+      symbols. One entry per module keyed by its published path — `'form/index'` — so the output
+      lands at `dist/form/index.js` beside its declarations. `sourcemap: true`, and the map
+      carries `sourcesContent`, so it is self-contained and `src` need not ship.
+- [x] **Entry points.** `exports` has `./form` (`types` then `import`, in that order — TypeScript
+      needs `types` first) plus `./package.json`, `files: ["dist"]`, and `sideEffects: false`.
+      No `main`, `module` or root `types`: with no `.` entry there is nothing for them to point
+      at. `prepack` runs the build, so a tarball can never ship a stale `dist`.
+- [x] `.d.ts` output via `tsc -p tsconfig.build.json` — `emitDeclarationOnly` with `rootDir: src`
+      and `outDir: dist`, which mirrors the source tree and so lands on the same paths as the
+      Vite output. `vue-tsc` was never needed: it exists to pull types out of `.vue` SFCs and
+      this package has none.
+- [x] **Resolution proved, not assumed.** A throwaway consumer package outside this repo, with
+      `wirevue`, `axios` and `vue` linked into its `node_modules`, resolves `wirevue/form` at
+      runtime under plain `node` (default export callable, fields spliced on, dirtiness live) and
+      typechecks against the shipped `.d.ts` under `moduleResolution: bundler` — including the
+      chained handlers and `form.errors.name`. `import 'wirevue'` fails with
+      `ERR_PACKAGE_PATH_NOT_EXPORTED`, which is the intended answer. `npm pack --dry-run` ships
+      6 files, 12.4 kB: `dist/**` and `package.json`, no `src`, no tests.
 - [x] Test harness. Vitest, `environment: 'node'` — the helper touches no DOM, and with the
       client injected there is nothing to module-mock. `npm test`, `npm run typecheck`.
       13 characterisation tests in `tests/Form/Form.test.ts` pin current submit, validation,
@@ -295,8 +308,11 @@ Painful to change once published.
       habit: the aliasing and `Date` bugs needed *separate* reverts to demonstrate, because a
       JSON round trip deep-copies just as well as `structuredClone` and would have made the
       aliasing tests pass for the wrong reason.
-- [ ] README stating plainly: *requests go through your default axios instance, so your
-      interceptors apply* — and that axios and vue must already be installed.
+- [x] README. Leads on the peers and on *requests go through your default axios instance, so
+      your interceptors apply* — with the corollary that the package never writes to
+      `axios.defaults`. Then the API: submitting, the four outcome handlers as a table, options,
+      errors, dirtiness. Two caveats a reader would otherwise hit as bugs: the reserved names a
+      field cannot use, and that `is_dirty` can only be as live as whatever writes to the field.
 - [x] Package name: **`wirevue`**, settled. `private: true` stays for now — it blocks only
       `npm publish`, not a `file:` or workspace install, so local consumption is available
       throughout. Drop it when there is a build worth publishing.
