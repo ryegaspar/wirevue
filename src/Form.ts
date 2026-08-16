@@ -31,6 +31,19 @@ const submitDefaults: Required<SubmitOptions> = {
 }
 
 /**
+ * Whether a response carries field errors to record against inputs, as opposed to an empty bag
+ * or a bare message. The type is checked before the count because `Object.keys` reports a
+ * string's character indices and an array's positions, either of which would otherwise pass for
+ * a populated bag and be recorded as fields named `0`, `1`, `2`.
+ */
+function isFieldErrors(errors: unknown): errors is Record<string, unknown> {
+	return typeof errors === 'object'
+		&& errors !== null
+		&& !Array.isArray(errors)
+		&& Object.keys(errors).length > 0
+}
+
+/**
  * The rejection value of every failed submit. `status` and `data` are always present, so
  * a call site can branch on them without first checking whether a response arrived at
  * all — a request that never reached the server carries status 0 and an empty body.
@@ -52,9 +65,11 @@ export class FormError extends Error {
 	}
 
 	/**
-	 * A 422 counts as a validation failure only when it carries field errors. Endpoints
-	 * that `abort(422, 'message')` are stating a business rule, and their message is the
-	 * caller's to surface.
+	 * A 422 counts as a validation failure only when it carries a non-empty bag of field
+	 * errors. Endpoints that `abort(422, 'message')` are stating a business rule, and their
+	 * message is the caller's to surface — as is a 422 whose bag arrives empty, which has
+	 * nothing to mark against an input and would otherwise fail the submit in silence: no
+	 * field flagged, and the handler that would have shown the message never called.
 	 */
 	static from(e: any): FormError {
 		const response = e?.response
@@ -65,7 +80,7 @@ export class FormError extends Error {
 			data?.message ?? e?.message ?? 'The request failed.',
 			status,
 			data,
-			status === 422 && Boolean(data?.errors),
+			status === 422 && isFieldErrors(data?.errors),
 			response,
 			e
 		)

@@ -17,13 +17,13 @@ the bug pass settles.
 
 ## Where this stands
 
-Scaffolded, and five bugs down. `npm test` (41 tests), `npm run lint` and `npm run typecheck`
+Scaffolded, and six bugs down. `npm test` (46 tests), `npm run lint` and `npm run typecheck`
 all pass. Lint prints 31 `no-explicit-any` warnings deliberately; see the ESLint item.
 
-**Next up: the 422 that carries an empty error bag.** It is the one with real user impact left —
-a dead submit that surfaces no message anywhere, in either handler. After it, `Errors.record`
-storing a string message's first character, then the `onFinally` ordering contradiction and
-options spreading `undefined` over the defaults.
+**Next up: `Errors.record` assuming every message is an array.** It pairs with the item above —
+both are about what arrives in the error bag — and it is the last of the small ones. After it,
+the `onFinally` ordering contradiction, then options spreading `undefined` over the defaults,
+which empties the bug list.
 
 **Not consumable by another project yet.** There is no entry point and no build output, so
 nothing can import it — see Packaging. That work is small, but the four breaking items should
@@ -121,9 +121,13 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       different reason: `structuredClone` handles circular references where `JSON.stringify`
       threw on them. The class of bug remains — a function-valued field still throws — but see
       the `deepEqual` item, which this makes worse.
-- [ ] **A 422 carrying `errors: {}` routes to `onValidation` and records nothing** —
-      `src/Form.ts:52`. `Boolean({})` is `true`. The user gets a dead submit with no message
-      anywhere. Require a non-empty error bag.
+- [x] **A 422 carrying `errors: {}` routes to `onValidation` and records nothing.** Fixed by an
+      `isFieldErrors()` guard in place of `Boolean(data?.errors)`, so an empty bag routes to
+      `onFailure` carrying the response `message` — the same place `abort(422, 'message')`
+      already lands. It checks the type before the count, because `Object.keys` reports a
+      string's character indices and an array's positions, so `errors: 'oops'` would otherwise
+      read as a populated bag and record fields named `0`, `1`, `2`. Five tests in
+      `tests/validation.test.ts`, three failing first.
 - [ ] **`Errors.record` assumes every message is an array** — `src/Errors.ts:9`. A field whose
       value is a plain string stores its first *character*. Normalize both shapes.
 - [ ] **`onFinally` ordering breaks for handlers attached after settlement** —
