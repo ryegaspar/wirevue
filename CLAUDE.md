@@ -100,3 +100,14 @@ representation is a listed API change.
 Tabs for indentation, single quotes, no semicolons except where ASI requires one. Comments in
 this codebase explain *why* a line is the way it is, usually naming the failure mode it prevents —
 match that register rather than narrating what the code does.
+
+**Comments must stand on their own.** Never reference `documentation/todo.md`, this file, any
+other document, or the application this package was extracted from. Those move, get rewritten,
+or stop being reachable, and a comment pointing at them rots into a dead link that outlives what
+it described. State the constraint or failure mode directly instead: a reader with only the file
+in front of them should get the whole reason. Planning and progress belong in
+`documentation/todo.md`; the reasoning belongs in the code. The same goes for tests — describe
+what the behaviour is, not who currently depends on it.
+
+This applies to source, tests, and config alike. Naming *what the package is for* is fine —
+"applications that consume this package" — but naming a specific consumer is not.

@@ -1,18 +1,14 @@
-// eslint.config.js
 import js from '@eslint/js'
 import tsParser from '@typescript-eslint/parser'
 import tsPlugin from '@typescript-eslint/eslint-plugin'
 
 /*
- * Deliberately mirrors the escort app's eslint.config.js, rule for rule, because that app is
- * the consumer and code moves between the two. Same ESLint 10, same core formatting rules —
- * not @stylistic — so a disable comment written in one repo means the same thing in the other.
+ * Core formatting rules rather than @stylistic, and the separate @typescript-eslint parser and
+ * plugin rather than the meta package. Both choices keep this config interchangeable with the
+ * ones used by applications that consume the package: identical rule names mean a disable
+ * comment carries the same meaning on either side.
  *
- * Dropped as app-only: eslint-plugin-vue, better-tailwindcss, the generated-file ignores and
- * most of the browser globals. This package has no .vue files and no CSS.
- *
- * Added, and the only intentional divergence: @typescript-eslint/no-explicit-any as a warning.
- * See the note on the rule.
+ * No Vue or CSS plugins — there are no .vue files and no stylesheets in this package.
  */
 export default [
 	{
@@ -77,11 +73,10 @@ export default [
 			'no-multi-spaces': 'error',
 
 			/*
-			 * Not in the escort config, but its .editorconfig already asks for both
-			 * (trim_trailing_whitespace, insert_final_newline) — these just move the rule
-			 * where `--fix` can act on it. Without them the object-curly-newline fixer
-			 * emits trailing spaces that the editor then silently strips, so the two
-			 * tools disagree about a file nobody has edited. Worth porting back.
+			 * Both are load-bearing here: the object-curly-newline fixer emits trailing
+			 * spaces, which an editor set to trim on save then strips again. Without these
+			 * rules the formatter and the editor produce different bytes for a file nobody
+			 * has edited.
 			 */
 			'no-trailing-spaces': 'error',
 			'eol-last': [
@@ -130,11 +125,10 @@ export default [
 			],
 
 			/*
-			 * Not in the escort config, and a warning rather than an error so it never fails
-			 * the build. The `any`s in this package are tracked debt with named owners: the
-			 * response-typing and FormError items in documentation/todo.md retire most of
-			 * them, so the count reads as a progress bar. Drop the rule if the noise outweighs
-			 * that, but do not silence it per-line.
+			 * A warning rather than an error, so it never fails the build. The `any`s here
+			 * are known debt being retired as the public types are tightened, and the count
+			 * is meant to fall. Drop the rule outright if that stops being true — but do not
+			 * silence it per-line, which would hide the ones still worth fixing.
 			 */
 			'@typescript-eslint/no-explicit-any': 'warn'
 		}

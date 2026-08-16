@@ -7,9 +7,9 @@ import {
 import useForm from '../src/Form'
 
 /**
- * Characterisation tests: they pin the behaviour the escort app relies on today, so the bug
- * fixes that follow have something to fall foul of. Anything currently broken is left to the
- * bug work, which adds its own failing-first tests.
+ * Characterisation tests: they pin the behaviour callers depend on today, so that later
+ * changes have something to fall foul of. Known-broken behaviour is deliberately not asserted
+ * here — each fix brings its own failing-first test instead.
  */
 describe('submitting', () => {
 	it('sends the fields on the injected client', async () => {

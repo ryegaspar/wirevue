@@ -40,9 +40,8 @@ export class FormError extends Error {
 		public data: any,
 		public isValidation: boolean,
 		public response: any,
-		// `override` because this shadows `Error.cause`, which is the thing the TODO wants
-		// replaced by `super(message, { cause })`. The modifier makes the shadowing explicit
-		// rather than fixing it.
+		// Shadows the built-in `Error.cause` instead of populating it through
+		// `super(message, { cause })`. `override` states that is deliberate.
 		public override cause: unknown
 	) {
 		super(message)
@@ -299,9 +298,9 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 			...config.dataOverrides
 		}
 
-		// Cast because `get`/`delete` take a config object where the others take a body, so
-		// the union has no compatible call signature. That mismatch is the bug in the TODO:
-		// these two verbs never send `submitData` at all. Removing the cast is that fix.
+		// `get` and `delete` take a request config where the other verbs take a body, so the
+		// union has no call signature all five satisfy. The cast hides that rather than
+		// resolving it: on those two verbs `submitData` is read as config and never sent.
 		const request = (this._client[action] as any)(route, submitData)
 			.then((response: AxiosResponse) => {
 				if (config.resetAfterSuccess) {
