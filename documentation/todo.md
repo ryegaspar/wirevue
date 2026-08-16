@@ -17,7 +17,7 @@ the bug pass settles.
 
 ## Where this stands
 
-Scaffolded, and four bugs down. `npm test` (33 tests), `npm run lint` and `npm run typecheck`
+Scaffolded, and four bugs down. `npm test` (36 tests), `npm run lint` and `npm run typecheck`
 all pass. Lint prints 32 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **Next up: `get()` and `delete()` sending their payload as config.** It is the only remaining
@@ -242,8 +242,10 @@ Painful to change once published.
         the editor disagree about files nobody has touched.
 - [ ] Tests for the remaining bugs, written failing-first with each fix. The clone, aliasing
       and stranded-`processing` ones are done — 11 tests in `tests/snapshots.test.ts` — as is
-      `deepEqual`, 9 tests in `tests/dirtiness.test.ts` (6 of them failing first: two stack
-      overflows, two `NaN`, two array-against-object). Each was verified to fail against the old
+      `deepEqual`, 12 tests in `tests/dirtiness.test.ts` (6 of them failing first: two stack
+      overflows, two `NaN`, two array-against-object; the last three pin that a watcher on
+      `is_dirty` re-runs on the write itself, which is what rules the package out when
+      dirtiness looks like it is lagging an input). Each was verified to fail against the old
       behaviour before the fix went in. Worth keeping that
       habit: the aliasing and `Date` bugs needed *separate* reverts to demonstrate, because a
       JSON round trip deep-copies just as well as `structuredClone` and would have made the
@@ -264,6 +266,20 @@ storage collapse. Everything else on the list is additive and can follow at any 
 Watch on the way over: `get()` and `delete()` have never actually sent their payload, so fixing
 that bug means those requests start carrying data the server has never received. Check what the
 affected routes do with it before assuming the fix is invisible.
+
+**An app-side bug, not a package one: `InputNumber` only writes its model on blur.** PrimeVue 5
+routes typing through `updateValue` → `handleOnInput`, which emits an `input` event and nothing
+else; `update:modelValue` is emitted from `writeValue`, reached only from blur, Tab/Enter,
+Home/End, the clear button and the spinners
+(`primevue/inputnumber/index.mjs`, `@primevue/core/baseeditableholder`). So `v-model` on one of
+these leaves the field — and therefore `is_dirty`, and therefore a Save button bound to it —
+stale until focus leaves. `InputText` and `Textarea` both write on every keystroke, so only the
+16 `<InputNumber>` call sites are affected. Ten of those sit behind a dirtiness-gated button:
+`TransferModal`, `SettleBookingModal`, `TransactionModal`, `UpdateBookingStatusModal` (one
+each), `RateModal` (three), and `Escort/Profile` — one directly, two more through the
+`StatisticsFields` group it renders, both gated by its `canSubmit` computed. The rest sit on
+forms that gate on `processing` only, or on filters. Fix at the call site with
+`@input="form.field = $event.value"`; check the caret does not jump on the ones that format.
 
 Its `bootstrap.js` registers the 401/419 reload on the global axios instance and covers form
 submits today only because the helper imports that same instance. That keeps working under the

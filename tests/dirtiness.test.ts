@@ -1,6 +1,9 @@
 import {
 	describe, expect, it
 } from 'vitest'
+import {
+	effect, nextTick
+} from 'vue'
 import { createClient } from './support/client'
 import useForm from '../src/Form'
 
@@ -112,5 +115,80 @@ describe('an array against an object', () => {
 			'b', 'a'
 		]
 		expect(form.is_dirty).toBe(true)
+	})
+})
+
+/**
+ * `is_dirty` is a plain getter, so it is only as live as the dependencies the comparison
+ * happens to read. A watcher on it has to re-run on the write itself — not on the next
+ * unrelated render — or a button bound to it stays wrong until something else disturbs the
+ * component. When dirtiness appears to lag behind an input, this is the half to rule out
+ * first: it means the write reached the field, and the delay is in whatever performed it.
+ */
+describe('dirtiness tracks the write, not the render', () => {
+	it('re-runs a watcher on every write to a field', async () => {
+		const { client } = createClient()
+		const form = useForm({
+			name: '',
+			icon: ''
+		}, { client })
+
+		const seen: boolean[] = []
+
+		effect(() => {
+			seen.push(form.is_dirty)
+		})
+
+		for (const value of [
+			'a', 'ab', 'abc'
+		]) {
+			form.name = value
+
+			await nextTick()
+		}
+
+		expect(seen).toEqual([
+			false, true, true, true
+		])
+	})
+
+	it('re-runs a watcher on a write nested inside a field', async () => {
+		const { client } = createClient()
+		const form = useForm({ profile: { name: '' } }, { client })
+
+		const seen: boolean[] = []
+
+		effect(() => {
+			seen.push(form.is_dirty)
+		})
+
+		form.profile.name = 'a'
+
+		await nextTick()
+
+		expect(seen).toEqual([
+			false, true
+		])
+	})
+
+	it('goes back to clean on the write that restores the original value', async () => {
+		const { client } = createClient()
+		const form = useForm({ name: 'Ada' }, { client })
+
+		const seen: boolean[] = []
+
+		effect(() => {
+			seen.push(form.is_dirty)
+		})
+
+		form.name = 'Grace'
+		await nextTick()
+
+		form.name = 'Ada'
+		await nextTick()
+
+		expect(seen).toEqual([
+			false, true, false
+		])
 	})
 })
