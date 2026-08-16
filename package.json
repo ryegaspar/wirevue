@@ -1,0 +1,22 @@
+{
+  "name": "wirevue",
+  "version": "0.0.0",
+  "description": "A Vue 3 form helper for Laravel back ends.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "axios": "^1.0.0",
+    "vue": "^3.0.0"
+  },
+  "devDependencies": {
+    "axios": "^1.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^3.0.0",
+    "vue": "^3.0.0"
+  }
+}

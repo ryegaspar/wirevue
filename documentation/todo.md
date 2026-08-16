@@ -95,9 +95,11 @@ Painful to change once published.
       of a redirect — plus `X-Requested-With: XMLHttpRequest`. Today the escort app only gets
       this because its `bootstrap.js` sets it on the global instance; that is an invisible
       dependency that would not travel with the package.
-- [ ] **Optional `AxiosInstance` override** for consumers wanting a separate `baseURL` or an
-      isolated interceptor chain. Cheap with axios required — the type is just
-      `AxiosInstance`. Also the cleanest way to inject a double in tests.
+- [x] **Optional `AxiosInstance` override.** Landed as `useForm(fields, { client })`, stored on
+      a private `_client` defaulting to the default axios instance. It is deliberately not a
+      `data()` key, so it never rides along in a payload, and it needs no `markRaw` — an axios
+      instance is callable and Vue's reactive conversion skips functions. The test suite injects
+      through it rather than mocking the `axios` module.
 - [ ] **`FormError` types.** `data` and `response` are `any` but `response` is literally an
       `AxiosResponse`, so axios types leak through an untyped surface. Type them properly,
       pass `cause` via `super(message, { cause })` instead of assigning a same-named
@@ -133,13 +135,18 @@ Painful to change once published.
 
 ## Packaging
 
-- [ ] `package.json`: `peerDependencies` for `axios` (`^1.0.0`) and `vue` (`^3.0.0`), both
-      also in `devDependencies`. No runtime `dependencies`.
-- [ ] Vite lib mode with `external: ['axios', 'vue']`.
+- [x] `package.json`: `peerDependencies` for `axios` (`^1.0.0`) and `vue` (`^3.0.0`), both
+      also in `devDependencies`. No runtime `dependencies`. Marked `private` until the name
+      is settled.
+- [ ] Vite lib mode with `external: ['axios', 'vue']`. `vite.config.ts` exists but carries
+      only the `test` block so far.
 - [ ] `vue-tsc` for the `.d.ts` output; `exports` map.
-- [ ] Tests. This is the reason the package was split out of the escort app, which has no JS
-      test runner. The clone, aliasing, and stranded-`processing` bugs are two lines of test
-      each.
+- [x] Test harness. Vitest, `environment: 'node'` — the helper touches no DOM, and with the
+      client injected there is nothing to module-mock. `npm test`, `npm run typecheck`.
+      13 characterisation tests in `tests/Form.test.ts` pin current submit, validation,
+      failure and dirtiness behaviour; `tests/support/client.ts` is the axios double.
+- [ ] Tests for the bugs themselves. The clone, aliasing, and stranded-`processing` bugs are
+      two lines of test each, and want writing failing-first with their fixes.
 - [ ] README stating plainly: *requests go through your default axios instance, so your
       interceptors apply* — and that axios and vue must already be installed.
 - [ ] Decide the published package name. The folder name is a placeholder.

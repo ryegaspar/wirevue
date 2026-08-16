@@ -1,5 +1,5 @@
-import Errors, { ErrorsFor } from './Errors'
-import axios from 'axios'
+import Errors, { type ErrorsFor } from './Errors'
+import axios, { type AxiosInstance, type AxiosResponse } from 'axios'
 import { reactive } from 'vue'
 
 type HttpAction = 'get' | 'post' | 'put' | 'patch' | 'delete'
@@ -7,6 +7,16 @@ type HttpAction = 'get' | 'post' | 'put' | 'patch' | 'delete'
 interface SubmitOptions<T = any> {
     resetAfterSuccess?: boolean;
     dataOverrides?: Partial<T> | null
+}
+
+export interface FormOptions {
+	/**
+	 * Defaults to the consumer's own default axios instance, so their interceptors, their
+	 * `axios.defaults` and their XSRF handling all cover submits without being asked for.
+	 * Pass one only to reach a different `baseURL`, to keep an isolated interceptor chain,
+	 * or to inject a double under test.
+	 */
+	client?: AxiosInstance
 }
 
 const submitDefaults: Required<SubmitOptions> = {
@@ -28,7 +38,10 @@ export class FormError extends Error {
 		public data: any,
 		public isValidation: boolean,
 		public response: any,
-		public cause: unknown
+		// `override` because this shadows `Error.cause`, which is the thing the TODO wants
+		// replaced by `super(message, { cause })`. The modifier makes the shadowing explicit
+		// rather than fixing it.
+		public override cause: unknown
 	) {
 		super(message)
 
@@ -195,7 +208,15 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 
 	errors: ErrorsFor<T> & Errors
 
-	constructor(data: T) {
+	/**
+	 * Left off `data()` because that walks `defaultData`'s keys, so the client never rides
+	 * along in a payload. Safe to hold on a `reactive()` instance without `markRaw`: an
+	 * axios instance is callable, and Vue's reactive conversion skips functions.
+	 */
+	private _client: AxiosInstance
+
+	constructor(data: T, options: FormOptions = {}) {
+		this._client = options.client ?? axios
 		this.defaultData = data
 
 		// this.initialData = {}
@@ -276,8 +297,11 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 			...config.dataOverrides
 		}
 
-		const request = axios[action](route, submitData)
-			.then(response => {
+		// Cast because `get`/`delete` take a config object where the others take a body, so
+		// the union has no compatible call signature. That mismatch is the bug in the TODO:
+		// these two verbs never send `submitData` at all. Removing the cast is that fix.
+		const request = (this._client[action] as any)(route, submitData)
+			.then((response: AxiosResponse) => {
 				if (config.resetAfterSuccess) {
 					this.reset()
 				} else {
@@ -325,6 +349,9 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	}
 }
 
-export default function useForm<T extends Record<string, any>>(fields: T): Form<T> & T {
-	return reactive(new Form<T>(fields)) as unknown as Form<T> & T
+export default function useForm<T extends Record<string, any>>(
+	fields: T,
+	options: FormOptions = {}
+): Form<T> & T {
+	return reactive(new Form<T>(fields, options)) as unknown as Form<T> & T
 }
