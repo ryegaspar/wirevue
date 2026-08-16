@@ -17,14 +17,12 @@ the bug pass settles.
 
 ## Where this stands
 
-Scaffolded, and seven bugs down. `npm test` (51 tests), `npm run lint` and `npm run typecheck`
-all pass. Lint prints 31 `no-explicit-any` warnings deliberately; see the ESLint item.
+Scaffolded, and eight bugs down. `npm test` (57 tests), `npm run lint` and `npm run typecheck`
+all pass. Lint prints 33 `no-explicit-any` warnings deliberately; see the ESLint item.
 
-**Next up: the `onFinally` ordering contradiction.** It is the only remaining bug that breaks a
-documented promise rather than an edge case, and it comes with a second defect in the same
-method — a handler that throws during `settle()` escapes as an unhandled rejection. Then the
-options `undefined` spread, and one bag-shape edge left behind by the two error-bag fixes, both
-small.
+**Next up: options with `undefined` values overriding the defaults** — the last of the listed
+bugs, and a small one. After it the bug section is empty apart from the bag-shape edge the
+error-bag fixes left behind, and the work becomes the API changes and packaging.
 
 **Not consumable by another project yet.** There is no entry point and no build output, so
 nothing can import it — see Packaging. That work is small, but the four breaking items should
@@ -144,12 +142,18 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       is a single source of truth, but `FormError.from` cannot see the `Errors` instance today.
       Settle it alongside the dual-storage collapse below. Not reachable from Laravel, which
       never sends an empty array for a field.
-- [ ] **`onFinally` ordering breaks for handlers attached after settlement** —
-      `src/Form.ts:147-163`. `flush()` drains the `finally` queue on every call, so a
-      `onFinally` registered before the outcome runs ahead of an `onSuccess` registered
-      after it, contradicting the documented "runs after the handler for that outcome".
-      Handlers that throw inside `flush()` during `settle()` also surface as unhandled
-      rejections rather than reaching the caller.
+- [x] **`onFinally` ordering breaks for handlers attached after settlement.** Both halves fixed.
+      A flush triggered by a late registration now waits a microtask, which is what lets the
+      rest of a chain land before the `finally` queue drains; `settle()` waits the same way, but
+      only when a `finally` is queued and the outcome has no handler yet, so every ordinary
+      chain still runs synchronously and awaiting `promise` still means the handlers have run.
+      Handlers are called through a guard that reports a throw and carries on, so a failing
+      `onSuccess` no longer skips the `onFinally` behind it. Six tests in
+      `tests/handlers.test.ts`, four failing first.
+      One limit, now stated on `onFinally` itself: a handler attached in a *later task* than
+      the `finally` it should follow cannot be ordered, because the cleanup has already run.
+      The throw is reported through `console.error`, which is a second call site for the item
+      below rather than a new decision.
 - [x] **`deepEqual` edge cases.** All four fixed in place rather than by swapping in a
       dependency — the whole comparison is 30 lines and now has 9 tests of its own in
       `tests/dirtiness.test.ts`. A `seen` map pairs each object with the one it is being
@@ -214,8 +218,11 @@ Painful to change once published.
 - [ ] **Rename `is_dirty` to `isDirty`** — the only snake_case member. 15 call sites in the
       escort app. It is also an uncached getter running a full deep compare over reactive
       proxies on every re-render; consider memoizing.
-- [ ] **Replace the bare `console.error`** — `src/Form.ts:141`. Library code should not log
-      unconditionally; gate it behind a dev check or a configurable hook.
+- [ ] **Replace the bare `console.error`.** Two call sites now: an unwatched failure in
+      `settle()`, and a handler that threw, in `run()`. Library code should not log
+      unconditionally; gate both behind a dev check or a configurable hook. A hook is the better
+      answer for the second — a thrown handler is a fault the host's error reporting should see,
+      and `console.error` only puts it where a developer happens to be looking.
 - [ ] **Missing surface — deferred.** `transform()`, `only()` / partial submit, `setError()`,
       `clearErrors(...fields)`, `hasErrors`, `wasSuccessful`. All additive, so none of them
       freeze the API; build one when a call site needs it. The exception is `cancel()` via
@@ -253,7 +260,7 @@ Painful to change once published.
       thing in both repos. Dropped as app-only: `eslint-plugin-vue`, `better-tailwindcss`, the
       generated-file ignores, most browser globals. Two deliberate additions, both flagged in
       `eslint.config.js`:
-      - `@typescript-eslint/no-explicit-any` as a **warning** (31 of them). The escort config
+      - `@typescript-eslint/no-explicit-any` as a **warning** (33 of them). The escort config
         does not enable typescript-eslint's recommended set at all, so this never fires there.
         Kept because the response-typing and `FormError` items below are what retire them.
       - `no-trailing-spaces` + `eol-last`. **Worth porting back:** the escort `.editorconfig`

@@ -110,6 +110,8 @@ export class FormRequest<R = any> {
 		finally: []
 	}
 
+	private flushing = false
+
 	constructor(public readonly promise: Promise<R>) {
 		promise.then(
 			(data: R) => this.settle('success', data),
@@ -137,7 +139,12 @@ export class FormRequest<R = any> {
 		return this.register('failure', handler)
 	}
 
-	/** Runs on every outcome, after the handler for that outcome. */
+	/**
+	 * Runs on every outcome, after the handler for that outcome — including when the outcome
+	 * arrived before either was attached. The one case that cannot be ordered is a handler
+	 * attached in a later task than the `finally` it is meant to precede, by which point the
+	 * cleanup has already run.
+	 */
 	onFinally(handler: () => void): this {
 		return this.register('finally', handler)
 	}
@@ -153,8 +160,11 @@ export class FormRequest<R = any> {
 	private register(kind: OutcomeKind | 'finally', handler: (payload?: any) => void): this {
 		this.handlers[kind].push(handler)
 
+		// A chain registers one handler per call, so anything attached to an outcome that has
+		// already arrived has to let the rest of the chain land first. Running it here would
+		// put an `onFinally` ahead of the `onSuccess` written on the next line.
 		if (this.outcome) {
-			this.flush()
+			this.scheduleFlush()
 		}
 
 		return this
@@ -166,13 +176,36 @@ export class FormRequest<R = any> {
 			payload
 		}
 
-		// The chain is built in one expression, so every handler it declares is registered
-		// before the request can settle. Nothing here means nothing is watching.
+		// Nothing registered for this outcome means nothing is watching a failure.
 		if (kind === 'failure' && this.handlers.failure.length === 0) {
 			console.error('[Form] submit failed with no onFailure handler attached', payload)
 		}
 
+		// Same reason as in `register`, for the chain that was still being written when the
+		// response arrived: with a `finally` waiting and no handler yet for the outcome, the
+		// one it is supposed to follow may be a line away. Every other case runs now, so
+		// awaiting `promise` still means the handlers have run.
+		if (this.handlers[kind].length === 0 && this.handlers.finally.length > 0) {
+			this.scheduleFlush()
+
+			return
+		}
+
 		this.flush()
+	}
+
+	private scheduleFlush(): void {
+		if (this.flushing) {
+			return
+		}
+
+		this.flushing = true
+
+		queueMicrotask(() => {
+			this.flushing = false
+
+			this.flush()
+		})
 	}
 
 	private flush(): void {
@@ -185,11 +218,27 @@ export class FormRequest<R = any> {
 		const matched = this.handlers[outcome.kind]
 
 		while (matched.length > 0) {
-			matched.shift()!(outcome.payload)
+			this.run(matched.shift()!, outcome.payload)
 		}
 
 		while (this.handlers.finally.length > 0) {
-			this.handlers.finally.shift()!()
+			this.run(this.handlers.finally.shift()!)
+		}
+	}
+
+	/**
+	 * A throwing handler is a fault in call-site code, and it must not take the rest of the
+	 * chain with it — an `onSuccess` that fails would otherwise skip the `onFinally` that
+	 * closes the dialog, stranding the interface on a request that succeeded. Reported rather
+	 * than rethrown because the only caller is a promise callback nobody holds: thrown from
+	 * there it would surface as an unhandled rejection pointing at this file, naming neither
+	 * the handler nor the form.
+	 */
+	private run(handler: (payload?: any) => void, payload?: any): void {
+		try {
+			handler(payload)
+		} catch (e) {
+			console.error('[Form] a handler attached to a submit threw', e)
 		}
 	}
 }

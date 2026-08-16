@@ -23,6 +23,8 @@ export default [
 			globals: {
 				console: true,
 				structuredClone: true,
+				queueMicrotask: true,
+				setTimeout: true,
 				File: true,
 				Blob: true,
 				FormData: true
