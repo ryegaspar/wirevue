@@ -23,7 +23,7 @@ npm run lint       # eslint .
 npm run lint:fix
 ```
 
-Run a single test file with `npx vitest run tests/Form.test.ts`, or a single case with
+Run a single test file with `npx vitest run tests/Form/Form.test.ts`, or a single case with
 `npx vitest run -t 'part of the test name'`.
 
 `npm run lint` exits clean but prints ~29 `no-explicit-any` **warnings**. That is deliberate:

@@ -1,8 +1,8 @@
 import {
 	describe, expect, it
 } from 'vitest'
-import { createClient } from './support/client'
-import useForm from '../src/Form'
+import { createClient } from '../support/client'
+import useForm from '../../src/Form'
 
 /**
  * Every field the form holds exists in three places — the defaults, the dirtiness baseline and

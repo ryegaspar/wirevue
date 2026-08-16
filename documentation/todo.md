@@ -108,7 +108,7 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       `{ params: submitData }`. The `as any` on the client call went with it: narrowing the
       action first means each branch calls a union of matching signatures, which TypeScript
       resolves on its own, so the mismatch the cast was hiding is now stated in the code. Five
-      tests in `tests/verbs.test.ts`, four failing first — the sharpest showed axios being
+      tests in `tests/Form/verbs.test.ts`, four failing first — the sharpest showed axios being
       handed `['url', 'baseURL', 'headers', 'timeout']` as its config.
 - [x] **Constructor and `reset()` alias `defaultData` into the live fields.** Fixed by a
       `snapshot()` helper, applied on construction and on every read of the defaults, so the
@@ -135,14 +135,14 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       already lands. It checks the type before the count, because `Object.keys` reports a
       string's character indices and an array's positions, so `errors: 'oops'` would otherwise
       read as a populated bag and record fields named `0`, `1`, `2`. Five tests in
-      `tests/validation.test.ts`, three failing first.
+      `tests/Form/validation.test.ts`, three failing first.
 - [x] **`Errors.record` assumes every message is an array.** Fixed by taking `value[0]` only
       when the value is an array and the whole string otherwise, with the signature widened to
       `Record<string, string | string[]>` — the old one said `string[]` while accepting anything,
       since the call site reads `error.data.errors`, which is `any`. Anything that leaves the
       field with no message — an empty array, a number, a null — is now skipped rather than
       recorded as `undefined`, which used to make `any()` report a failure with nothing to show.
-      Five tests in `tests/Errors.test.ts`, four failing first.
+      Five tests in `tests/Form/Errors.test.ts`, four failing first.
 - [ ] **A bag whose every field is empty is the previous bug one level down.** `{ email: [] }`
       passes `isFieldErrors` — it is a non-empty object — so it routes to `onValidation`, and
       `record()` now correctly stores nothing from it. Same silent submit as `errors: {}`, one
@@ -158,14 +158,14 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       chain still runs synchronously and awaiting `promise` still means the handlers have run.
       Handlers are called through a guard that reports a throw and carries on, so a failing
       `onSuccess` no longer skips the `onFinally` behind it. Six tests in
-      `tests/handlers.test.ts`, four failing first.
+      `tests/Form/handlers.test.ts`, four failing first.
       One limit, now stated on `onFinally` itself: a handler attached in a *later task* than
       the `finally` it should follow cannot be ordered, because the cleanup has already run.
       The throw is reported through `console.error`, which is a second call site for the item
       below rather than a new decision.
 - [x] **`deepEqual` edge cases.** All four fixed in place rather than by swapping in a
       dependency — the whole comparison is 30 lines and now has 9 tests of its own in
-      `tests/dirtiness.test.ts`. A `seen` map pairs each object with the one it is being
+      `tests/Form/dirtiness.test.ts`. A `seen` map pairs each object with the one it is being
       compared against, so a cycle compares as deep as the cycle and stops; `Object.is`
       replaces `===`, so `NaN` no longer differs from itself; an `Array.isArray` mismatch is
       unequal, so `['a']` stops matching `{0: 'a'}`; and the return type is explicit.
@@ -183,7 +183,7 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       have falsy defaults, and neither use site can tell `undefined` from the default —
       `resetAfterSuccess` is read as `if (config.resetAfterSuccess)`, and `dataOverrides` is
       spread, where `undefined` and `null` are both no-ops. So the four tests in
-      `tests/options.test.ts` pin the rule rather than demonstrate a break; they passed before
+      `tests/Form/options.test.ts` pin the rule rather than demonstrate a break; they passed before
       the fix as well, which was verified rather than assumed. What the fix actually buys is
       removing a constraint: until now the merge silently required every option to have a falsy
       default, and the first one that did not — `preserveErrors`, say — would have been lost
@@ -270,7 +270,7 @@ Painful to change once published.
       types out of `.vue` SFCs and this package has none.
 - [x] Test harness. Vitest, `environment: 'node'` — the helper touches no DOM, and with the
       client injected there is nothing to module-mock. `npm test`, `npm run typecheck`.
-      13 characterisation tests in `tests/Form.test.ts` pin current submit, validation,
+      13 characterisation tests in `tests/Form/Form.test.ts` pin current submit, validation,
       failure and dirtiness behaviour; `tests/support/client.ts` is the axios double.
 - [x] ESLint, **aligned to the escort app's config rule for rule**. Same ESLint 10.8.1, same
       `@eslint/js` 10.0.1, same separate `@typescript-eslint/parser` + `eslint-plugin`, and the
@@ -286,8 +286,8 @@ Painful to change once published.
         fixer emits trailing spaces that the editor then silently strips — `eslint --fix` and
         the editor disagree about files nobody has touched.
 - [ ] Tests for the remaining bugs, written failing-first with each fix. The clone, aliasing
-      and stranded-`processing` ones are done — 11 tests in `tests/snapshots.test.ts` — as is
-      `deepEqual`, 12 tests in `tests/dirtiness.test.ts` (6 of them failing first: two stack
+      and stranded-`processing` ones are done — 11 tests in `tests/Form/snapshots.test.ts` — as is
+      `deepEqual`, 12 tests in `tests/Form/dirtiness.test.ts` (6 of them failing first: two stack
       overflows, two `NaN`, two array-against-object; the last three pin that a watcher on
       `is_dirty` re-runs on the write itself, which is what rules the package out when
       dirtiness looks like it is lagging an input). Each was verified to fail against the old

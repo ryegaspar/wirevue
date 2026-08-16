@@ -1,11 +1,11 @@
 import {
 	createClient, httpError
-} from './support/client'
+} from '../support/client'
 import {
 	describe, expect, it
 } from 'vitest'
-import Errors from '../src/Errors'
-import useForm from '../src/Form'
+import Errors from '../../src/Errors'
+import useForm from '../../src/Form'
 
 /**
  * Laravel sends each field an array of messages, but the same shape is not guaranteed by

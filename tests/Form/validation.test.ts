@@ -1,10 +1,10 @@
 import {
 	createClient, httpError
-} from './support/client'
+} from '../support/client'
 import {
 	describe, expect, it, vi
 } from 'vitest'
-import useForm from '../src/Form'
+import useForm from '../../src/Form'
 
 /**
  * A 422 routes to `onValidation` only when it carries field errors to record. One that does

@@ -1,10 +1,10 @@
 import {
 	createClient, httpError
-} from './support/client'
+} from '../support/client'
 import {
 	describe, expect, it, vi
 } from 'vitest'
-import useForm from '../src/Form'
+import useForm from '../../src/Form'
 
 /**
  * Characterisation tests: they pin the behaviour callers depend on today, so that later

@@ -1,8 +1,8 @@
 import {
 	describe, expect, it, vi
 } from 'vitest'
-import { createClient } from './support/client'
-import useForm from '../src/Form'
+import { createClient } from '../support/client'
+import useForm from '../../src/Form'
 
 /** Resolves once every pending microtask has run. */
 const nextTask = () => new Promise<void>(resolve => setTimeout(resolve))
