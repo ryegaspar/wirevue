@@ -1,12 +1,14 @@
 import Errors, { type ErrorsFor } from './Errors'
-import axios, { type AxiosInstance, type AxiosResponse } from 'axios'
+import axios, {
+	type AxiosInstance, type AxiosResponse
+} from 'axios'
 import { reactive } from 'vue'
 
 type HttpAction = 'get' | 'post' | 'put' | 'patch' | 'delete'
 
 interface SubmitOptions<T = any> {
-    resetAfterSuccess?: boolean;
-    dataOverrides?: Partial<T> | null
+	resetAfterSuccess?: boolean;
+	dataOverrides?: Partial<T> | null
 }
 
 export interface FormOptions {
@@ -192,7 +194,7 @@ function deepEqual(obj1: any, obj2: any) {
 
 	if (keys1.length !== keys2.length) return false
 
-	for (let key of keys1) {
+	for (const key of keys1) {
 		if (!keys2.includes(key) || !deepEqual(obj1[key], obj2[key])) {
 			return false
 		}
@@ -222,7 +224,7 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 		// this.initialData = {}
 		this.initialData = JSON.parse(JSON.stringify(this.defaultData))
 
-		for (let field in data) {
+		for (const field in data) {
 			(this as any)[field] = data[field]
 		}
 
@@ -241,7 +243,7 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	}
 
 	setInitialData(data: Partial<T>) {
-		for (let field in this.defaultData) {
+		for (const field in this.defaultData) {
 			if (data[field] !== undefined) {
 				(this as any)[field] = data[field]
 				// clone without reactivity
@@ -257,7 +259,7 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	data() {
 		const data: any = {}
 
-		for (let property in this.defaultData) {
+		for (const property in this.defaultData) {
 			data[property] = (this as any)[property]
 		}
 
@@ -265,7 +267,7 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	}
 
 	reset() {
-		for (let field in this.defaultData) {
+		for (const field in this.defaultData) {
 			(this as any)[field] = this.defaultData[field]
 			this.initialData[field] = this.defaultData[field]
 		}

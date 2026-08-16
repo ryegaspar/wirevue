@@ -7,6 +7,6 @@ export default defineConfig({
 		// browser environment would be testing Vue, not this package.
 		environment: 'node',
 		globals: true,
-		include: ['tests/**/*.test.ts']
+		include: [ 'tests/**/*.test.ts' ]
 	}
 })

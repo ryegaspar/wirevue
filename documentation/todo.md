@@ -5,8 +5,12 @@ axios, records Laravel's 422 field errors against the fields that produced them,
 back a chainable outcome-named handle (`onSuccess` / `onValidation` / `onFailure` /
 `onFinally`).
 
-`src/Form.ts` and `src/Errors.ts` are verbatim copies of the escort app's
-`resources/js/Helpers/`, so every line reference below still points at the original too.
+`src/Form.ts` and `src/Errors.ts` started as verbatim copies of the escort app's
+`resources/js/Helpers/`. **They have since diverged** — the `AxiosInstance` override and the
+scaffold added ~25 lines to `Form.ts`, so line references below are now offset against this
+copy and no longer point at the app's. `Errors.ts` is still identical. Treat the references as
+"roughly here, find the symbol"; they get re-derived once the bug pass settles, at which point
+they should probably become symbol names instead.
 
 ## Settled decisions
 
@@ -145,6 +149,19 @@ Painful to change once published.
       client injected there is nothing to module-mock. `npm test`, `npm run typecheck`.
       13 characterisation tests in `tests/Form.test.ts` pin current submit, validation,
       failure and dirtiness behaviour; `tests/support/client.ts` is the axios double.
+- [x] ESLint, **aligned to the escort app's config rule for rule**. Same ESLint 10.8.1, same
+      `@eslint/js` 10.0.1, same separate `@typescript-eslint/parser` + `eslint-plugin`, and the
+      same core formatting rules rather than `@stylistic` — so a disable comment means the same
+      thing in both repos. Dropped as app-only: `eslint-plugin-vue`, `better-tailwindcss`, the
+      generated-file ignores, most browser globals. Two deliberate additions, both flagged in
+      `eslint.config.js`:
+      - `@typescript-eslint/no-explicit-any` as a **warning** (29 of them). The escort config
+        does not enable typescript-eslint's recommended set at all, so this never fires there.
+        Kept because the response-typing and `FormError` items below are what retire them.
+      - `no-trailing-spaces` + `eol-last`. **Worth porting back:** the escort `.editorconfig`
+        already asks for both, but no ESLint rule enforces them, so `object-curly-newline`'s
+        fixer emits trailing spaces that the editor then silently strips — `eslint --fix` and
+        the editor disagree about files nobody has touched.
 - [ ] Tests for the bugs themselves. The clone, aliasing, and stranded-`processing` bugs are
       two lines of test each, and want writing failing-first with their fixes.
 - [ ] README stating plainly: *requests go through your default axios instance, so your

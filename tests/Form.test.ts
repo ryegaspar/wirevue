@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import {
+	createClient, httpError
+} from './support/client'
+import {
+	describe, expect, it, vi
+} from 'vitest'
 import useForm from '../src/Form'
-import { createClient, httpError } from './support/client'
 
 /**
  * Characterisation tests: they pin the behaviour the escort app relies on today, so the bug
@@ -9,19 +13,29 @@ import { createClient, httpError } from './support/client'
  */
 describe('submitting', () => {
 	it('sends the fields on the injected client', async () => {
-		const { client, calls } = createClient()
-		const form = useForm({ name: 'Ada', email: 'ada@example.com' }, { client })
+		const {
+			client, calls
+		} = createClient()
+		const form = useForm({
+			name: 'Ada',
+			email: 'ada@example.com'
+		}, { client })
 
 		await form.post('/users').promise
 
 		expect(calls).toHaveLength(1)
 		expect(calls[0].action).toBe('post')
 		expect(calls[0].route).toBe('/users')
-		expect(calls[0].payload).toEqual({ name: 'Ada', email: 'ada@example.com' })
+		expect(calls[0].payload).toEqual({
+			name: 'Ada',
+			email: 'ada@example.com'
+		})
 	})
 
 	it('merges dataOverrides over the fields', async () => {
-		const { client, calls } = createClient()
+		const {
+			client, calls
+		} = createClient()
 		const form = useForm({ name: 'Ada' }, { client })
 
 		await form.post('/users', { dataOverrides: { name: 'Grace' } }).promise
@@ -51,7 +65,9 @@ describe('submitting', () => {
 	})
 
 	it('drops a submit made while one is in flight', async () => {
-		const { client, calls } = createClient()
+		const {
+			client, calls
+		} = createClient()
 		const form = useForm({ name: 'Ada' }, { client })
 
 		const first = form.post('/users')
@@ -66,7 +82,7 @@ describe('submitting', () => {
 describe('validation failures', () => {
 	it('records 422 field errors and routes to onValidation', async () => {
 		const { client } = createClient(async () => {
-			throw httpError(422, { errors: { email: ['The email is invalid.'] } })
+			throw httpError(422, { errors: { email: [ 'The email is invalid.' ] } })
 		})
 		const form = useForm({ email: 'nope' }, { client })
 		const onValidation = vi.fn()
@@ -105,7 +121,7 @@ describe('validation failures', () => {
 		let fail = true
 		const { client } = createClient(async () => {
 			if (fail) {
-				throw httpError(422, { errors: { email: ['The email is invalid.'] } })
+				throw httpError(422, { errors: { email: [ 'The email is invalid.' ] } })
 			}
 
 			return { data: {} }

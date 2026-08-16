@@ -9,13 +9,30 @@ field state, tracks dirtiness, submits over axios, records Laravel's 422 field e
 fields that produced them, and returns a chainable outcome-named handle
 (`onSuccess` / `onValidation` / `onFailure` / `onFinally`).
 
+## Commands
+
+```
+npm test           # vitest run
+npm run test:watch
+npm run typecheck  # tsc --noEmit
+npm run lint       # eslint .
+npm run lint:fix
+```
+
+Run a single test file with `npx vitest run tests/Form.test.ts`, or a single case with
+`npx vitest run -t 'part of the test name'`.
+
+`npm run lint` exits clean but prints ~29 `no-explicit-any` **warnings**. That is deliberate:
+they are tracked debt owned by the response-typing and `FormError` items in
+`documentation/todo.md`, and the count is meant to fall as those land. Do not silence them
+per-line.
+
 ## Repository state
 
-There is no build tooling yet — no `package.json`, no bundler config, no test runner, no
-TypeScript config, and it is not a git repository. There are no build, lint, or test commands to
-run. `documentation/todo.md` lists the packaging work still to do (Vite lib mode with
-`external: ['axios', 'vue']`, `vue-tsc` for `.d.ts`, peer deps, tests, README, and choosing the
-published package name — the folder name `wirevue` is a placeholder).
+Scaffolded but not yet packaged, and not a git repository. Still missing: Vite lib mode with
+`external: ['axios', 'vue']`, `vue-tsc` for the `.d.ts` output, the `exports` map, a README, and
+a decision on the published name — `wirevue` is a placeholder, and `package.json` is marked
+`private` until then. `documentation/todo.md` tracks all of it.
 
 `src/Form.ts` and `src/Errors.ts` are **verbatim copies** of an internal "escort" app's
 `resources/js/Helpers/`. Line references in `documentation/todo.md` point at both. The app still
