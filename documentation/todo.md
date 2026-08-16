@@ -1,16 +1,65 @@
-# Form helper package — TODO
+# wirevue — TODO
 
-A Vue 3 form helper for Laravel back ends: holds field state, tracks dirtiness, submits over
-axios, records Laravel's 422 field errors against the fields that produced them, and hands
-back a chainable outcome-named handle (`onSuccess` / `onValidation` / `onFailure` /
-`onFinally`).
+A Vue 3 helper package for Laravel back ends, extracted from an existing app. **The form module
+is the first of several, not the whole package.** Everything below the "Package scope" section
+concerns the form module unless it says otherwise.
+
+The form module holds field state, tracks dirtiness, submits over axios, records Laravel's 422
+field errors against the fields that produced them, and hands back a chainable outcome-named
+handle (`onSuccess` / `onValidation` / `onFailure` / `onFinally`).
 
 `src/Form.ts` and `src/Errors.ts` started as verbatim copies of the escort app's
-`resources/js/Helpers/`. **They have since diverged** — the `AxiosInstance` override and the
-scaffold added ~25 lines to `Form.ts`, so line references below are now offset against this
-copy and no longer point at the app's. `Errors.ts` is still identical. Treat the references as
-"roughly here, find the symbol"; they get re-derived once the bug pass settles, at which point
-they should probably become symbol names instead.
+`resources/js/Helpers/`. **They have since diverged.** `Form.ts` is 409 lines against the
+app's 329, and the clone rewrite moved the middle of the file, so line references below no
+longer point at either copy reliably. `Errors.ts` is still byte-identical at 52 lines. Treat
+the references as "roughly here, find the symbol"; they want re-deriving as symbol names once
+the bug pass settles.
+
+## Where this stands
+
+Scaffolded, and three bugs down. `npm test` (24 tests), `npm run lint` and `npm run typecheck`
+all pass. Lint prints 32 `no-explicit-any` warnings deliberately; see the ESLint item.
+
+**Next up: `deepEqual`.** The clone fix turned its missing cycle guard from a loud throw at
+submit time into a quiet stack overflow on every re-render, so it is now the sharpest edge left.
+
+**Not consumable by another project yet.** There is no entry point and no build output, so
+nothing can import it — see Packaging. That work is small, but the four breaking items should
+land before any app actually adopts the package, or the call-site sweep happens twice.
+
+A cheap way to de-risk the plumbing without committing to the migration: do the packaging,
+add it to the consuming app as a `file:` dependency *alongside* its existing helper, and import
+it in one throwaway spot to prove resolution, types and the ESM build. Move no call sites. That
+way an `exports`-map problem surfaces now rather than in the middle of a rename sweep.
+
+## Package scope
+
+**Settled: the package is named `wirevue`, and it will carry more than the form helper.**
+`useDatatable` is the next module — 310 lines, 23 call sites in the app, and it already has its
+own 135-line `useDatatable.md` worth bringing across. `useFilters` (125 lines) sits beside it
+and may follow.
+
+These three are cheap now and expensive after the first publish, because anything that imports
+the package pins the layout and the `exports` shape:
+
+- [ ] **Directory layout.** `src/` is flat and form-only — `Form.ts`, `Errors.ts`. Modules want
+      their own directories behind a root barrel before anything depends on the paths.
+- [ ] **One entry or subpaths.** `import { useForm } from 'wirevue'` against
+      `import useForm from 'wirevue/form'`. Subpaths look right here: they keep a module's
+      dependencies away from consumers who never import it, which matters immediately because
+      `useDatatable` needs a PrimeVue type and the form module does not.
+- [ ] **Peer dependencies are package-wide; npm has no per-module notion.** If PrimeVue becomes
+      a peer for `useDatatable`, a form-only consumer gets asked for it too. Either declare it
+      optional through `peerDependenciesMeta`, or inline the one type and avoid the dependency.
+
+`useDatatable` is coupled to the app at exactly two type positions, each used once, so neither
+is structural — but both must go before it can be extracted:
+
+- `RouteQueryOptions` from `@/wayfinder`, an app-internal alias the package cannot resolve. Used
+  only as `route: { url: (options?: RouteQueryOptions) => string }`. Genericise it or accept the
+  shape structurally.
+- `DataTableSortEvent` from `primevue`, used in a single union. Inline the shape, or take the
+  optional peer above.
 
 ## Settled decisions
 
@@ -50,23 +99,25 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       data is never sent — and a field named `url`, `method`, `params`, `headers`,
       `baseURL`, `timeout`, or `data` silently reconfigures or redirects the request. Route
       these two verbs through `params`.
-- [ ] **Constructor and `reset()` alias `defaultData` into the live fields** —
-      `src/Form.ts:204-206`, `246-250`. Object and array fields are copied by reference, so
-      `form.tags.push(...)` mutates `defaultData.tags` and the defaults are permanently
-      corrupted. `reset()` then points `initialData[field]` at the same object as the live
-      field, so `isDirty` compares an object to itself and reads `false` forever after.
-      Deep-clone on construction and on every read of the defaults.
-- [ ] **Any `Date` field is permanently dirty** — `src/Form.ts:202`, `227`, `233`. The
-      `JSON.parse(JSON.stringify(...))` snapshot turns `Date` into a string, so `deepEqual`
-      compares a string against a `Date`, bails at its `typeof !== 'object'` guard, and
-      returns `false`. The `instanceof Date` branch at `src/Form.ts:169` can never fire.
-      Also makes `initialData: T` a type lie. Use `structuredClone`. Live in the escort app
-      wherever a PrimeVue `DatePicker` feeds a form field.
-- [ ] **A synchronous throw in `submit()` strands `processing` at `true` forever** —
-      `src/Form.ts:271-277`. `errors.clear()` and `_processing = true` run before the clone;
-      a circular reference throws straight out of `submit()`, the `.finally()` is never
-      attached, and every later submit hits the in-flight guard and returns `inert()`. Wrap
-      the setup so `_processing` is released before rethrowing.
+- [x] **Constructor and `reset()` alias `defaultData` into the live fields.** Fixed by a
+      `snapshot()` helper, applied on construction and on every read of the defaults, so the
+      defaults, the baseline and the live field are three independent copies. `defaultData`
+      itself is now cloned from the caller's object too, so a caller holding a reference to
+      what it passed — props, a store — cannot shift the defaults later. Live victim in the
+      app: `Pages/Public/ModelSignup.vue`, whose `languages`, `body_type` and `perks` are all
+      `[] as string[]`; `reset()` on that form was permanently broken.
+- [x] **Any `Date` field is permanently dirty.** Fixed by `structuredClone`, which keeps a
+      `Date` a `Date`, so the `instanceof Date` branch in `deepEqual` can finally fire and
+      `initialData: T` stops being a type lie. No change on the wire: axios JSON-serialises the
+      payload either way, so a `Date` still leaves as an ISO string. Reachable in the app
+      despite every form field being typed `string | null` — `TransferModal.vue` and
+      `TransactionModal.vue` both guard with `typeof form.date === 'string' ? parse(...) :
+      form.date`, which only makes sense if a `Date` can land there.
+- [x] **A synchronous throw in `submit()` strands `processing` at `true` forever.** Fixed by
+      releasing `_processing` before rethrowing. Note the original trigger is gone for a
+      different reason: `structuredClone` handles circular references where `JSON.stringify`
+      threw on them. The class of bug remains — a function-valued field still throws — but see
+      the `deepEqual` item, which this makes worse.
 - [ ] **A 422 carrying `errors: {}` routes to `onValidation` and records nothing** —
       `src/Form.ts:52`. `Boolean({})` is `true`. The user gets a dead submit with no message
       anywhere. Require a non-empty error bag.
@@ -81,6 +132,10 @@ and the app switches to consuming the package rather than keeping its copy. Two 
 - [ ] **`deepEqual` edge cases** — `src/Form.ts:166`. No cycle guard (stack overflow), `NaN`
       makes a field permanently dirty, and `['a']` compares equal to `{0: 'a'}`. Missing an
       explicit `: boolean` return type. Prefer a small tested deep-equal over this one.
+      **Raised in priority by the clone fix:** a circular field used to throw at `submit()`,
+      loudly and before anything was sent. `structuredClone` accepts cycles, so one now reaches
+      `initialData` intact and the next `is_dirty` read — which happens on every re-render —
+      recurses until the stack goes. Worse failure, quieter cause. Do this one next.
 - [ ] **Options with `undefined` values override the defaults** — `src/Form.ts:266-269`.
       Spreading `{ resetAfterSuccess: undefined }` wins over the default, which bites when a
       call site forwards an optional variable. Drop undefined before merging.
@@ -89,16 +144,22 @@ and the app switches to consuming the package rather than keeping its copy. Two 
 
 Painful to change once published.
 
-- [ ] **`FormData` / file upload support.** The `JSON.parse(JSON.stringify(...))` clone turns
-      `File` and `Blob` into `{}`, so uploads are impossible today. Needs the `_method`
-      spoofing path for `PUT`/`PATCH` with files, and `onUploadProgress` exposed.
+- [ ] **`FormData` / file upload support.** Half-unblocked: `structuredClone` carries `File`
+      and `Blob` through intact, where the JSON round trip flattened them to `{}`. What is
+      still missing is the encoding — detecting file fields, building `FormData` instead of a
+      JSON body, the `_method` spoofing path for `PUT`/`PATCH` with files, and
+      `onUploadProgress` exposed.
 - [ ] **Response typing.** `submit()` returns a bare `FormRequest` (`FormRequest<any>`), so
       `onSuccess(data => ...)` is `any` everywhere. Thread `R` through: `post<TResponse>(...)`.
-- [ ] **Send the Laravel headers per request.** `Accept: application/json` above all — it is
-      what makes `expectsJson()` true so validation failures come back as a 422 body instead
-      of a redirect — plus `X-Requested-With: XMLHttpRequest`. Today the escort app only gets
-      this because its `bootstrap.js` sets it on the global instance; that is an invisible
-      dependency that would not travel with the package.
+- [ ] **Send the Laravel headers per request.** `Accept: application/json` and
+      `X-Requested-With: XMLHttpRequest`. **Downgraded from blocker to robustness** — the claim
+      previously made here, that a consumer without the app's `bootstrap.js` would get
+      redirects instead of 422 bodies, is wrong. axios already defaults `Accept` to
+      `application/json, text/plain, */*` (`axios/lib/defaults/index.js:167`), which is enough
+      for Laravel's `wantsJson()`, so validation failures come back as JSON for a brand-new
+      consumer with no setup at all. `bootstrap.js` contributes only `X-Requested-With`.
+      Still worth sending both explicitly: leaning on another library's default is fragile, and
+      one interceptor that rewrites `Accept` would break it silently and invisibly.
 - [x] **Optional `AxiosInstance` override.** Landed as `useForm(fields, { client })`, stored on
       a private `_client` defaulting to the default axios instance. It is deliberately not a
       `data()` key, so it never rides along in a payload, and it needs no `markRaw` — an axios
@@ -134,8 +195,10 @@ Painful to change once published.
 - [ ] **`FormRequest.inert()`** — `src/Form.ts:118-120` returns a promise that never settles,
       so `onFinally` never runs and the promise is retained forever. Decide whether a dropped
       submit should be observable at all.
-- [ ] **Dead code:** the commented-out `// this.initialData = {}` at `src/Form.ts:201`, and
-      the `// region not used functions` block at `src/Errors.ts:27-51`.
+- [ ] **Dead code:** the `// region not used functions` block at `src/Errors.ts:27-51`. Decide
+      it together with the dual-storage collapse above — `get()` and `any()` read the two
+      representations differently, so what survives depends on which one wins. (The commented-out
+      `// this.initialData = {}` went with the clone rewrite.)
 
 ## Packaging
 
@@ -144,7 +207,12 @@ Painful to change once published.
       is settled.
 - [ ] Vite lib mode with `external: ['axios', 'vue']`. `vite.config.ts` exists but carries
       only the `test` block so far.
-- [ ] `vue-tsc` for the `.d.ts` output; `exports` map.
+- [ ] **Entry points — the one hard blocker on consumption.** No `exports`, `main`, `module`,
+      `types` or `files` today, and no build output, so `import useForm from 'wirevue'` cannot
+      resolve. Shipping raw `src/*.ts` is not a way round it either: Vite does not transpile
+      TypeScript inside `node_modules`.
+- [ ] `.d.ts` output. Plain `tsc --emitDeclarationOnly` is enough — `vue-tsc` exists to pull
+      types out of `.vue` SFCs and this package has none.
 - [x] Test harness. Vitest, `environment: 'node'` — the helper touches no DOM, and with the
       client injected there is nothing to module-mock. `npm test`, `npm run typecheck`.
       13 characterisation tests in `tests/Form.test.ts` pin current submit, validation,
@@ -162,11 +230,17 @@ Painful to change once published.
         already asks for both, but no ESLint rule enforces them, so `object-curly-newline`'s
         fixer emits trailing spaces that the editor then silently strips — `eslint --fix` and
         the editor disagree about files nobody has touched.
-- [ ] Tests for the bugs themselves. The clone, aliasing, and stranded-`processing` bugs are
-      two lines of test each, and want writing failing-first with their fixes.
+- [ ] Tests for the remaining bugs, written failing-first with each fix. The clone, aliasing
+      and stranded-`processing` ones are done — 11 tests in `tests/snapshots.test.ts`, each
+      verified to fail against the old behaviour before the fix went in. Worth keeping that
+      habit: the aliasing and `Date` bugs needed *separate* reverts to demonstrate, because a
+      JSON round trip deep-copies just as well as `structuredClone` and would have made the
+      aliasing tests pass for the wrong reason.
 - [ ] README stating plainly: *requests go through your default axios instance, so your
       interceptors apply* — and that axios and vue must already be installed.
-- [ ] Decide the published package name. The folder name is a placeholder.
+- [x] Package name: **`wirevue`**, settled. `private: true` stays for now — it blocks only
+      `npm publish`, not a `file:` or workspace install, so local consumption is available
+      throughout. Drop it when there is a build worth publishing.
 
 ## Relationship to the escort app
 

@@ -2,7 +2,9 @@ import Errors, { type ErrorsFor } from './Errors'
 import axios, {
 	type AxiosInstance, type AxiosResponse
 } from 'axios'
-import { reactive } from 'vue'
+import {
+	reactive, toRaw
+} from 'vue'
 
 type HttpAction = 'get' | 'post' | 'put' | 'patch' | 'delete'
 
@@ -202,6 +204,25 @@ function deepEqual(obj1: any, obj2: any) {
 	return true
 }
 
+/**
+ * A copy of a value with nothing left pointing back at the original, so later edits to a field
+ * cannot reach a snapshot taken from it.
+ *
+ * `structuredClone` rather than a JSON round trip, which is lossy in ways that matter here: it
+ * renders a `Date` as a string and a `File` as an empty object, leaving a field that can never
+ * compare equal to its own snapshot and so reads as permanently dirty.
+ *
+ * Vue's reactive proxies are not structured-cloneable, so the value is unwrapped first. One
+ * level does it: unwrapping yields the raw object, whose own contents were never replaced by
+ * proxies — those are created on access and cached separately.
+ *
+ * Throws on anything with no structured-clone representation, a function most likely. Callers
+ * that hold state across the call have to release it before letting that escape.
+ */
+function snapshot<V>(value: V): V {
+	return structuredClone(toRaw(value))
+}
+
 export class Form<T extends Record<string, any> = Record<string, any>>{
 	defaultData: T
 
@@ -218,13 +239,15 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 
 	constructor(data: T, options: FormOptions = {}) {
 		this._client = options.client ?? axios
-		this.defaultData = data
 
-		// this.initialData = {}
-		this.initialData = JSON.parse(JSON.stringify(this.defaultData))
+		// Three independent copies. The caller keeps whatever they passed, and a caller that
+		// holds a reference to it — props, a store, a fixture reused across mounts — can go on
+		// mutating it without the defaults shifting underneath this form.
+		this.defaultData = snapshot(data)
+		this.initialData = snapshot(this.defaultData)
 
-		for (const field in data) {
-			(this as any)[field] = data[field]
+		for (const field in this.defaultData) {
+			(this as any)[field] = snapshot(this.defaultData[field])
 		}
 
 		this.errors = new Errors() as unknown as ErrorsFor<T> & Errors
@@ -244,15 +267,14 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	setInitialData(data: Partial<T>) {
 		for (const field in this.defaultData) {
 			if (data[field] !== undefined) {
-				(this as any)[field] = data[field]
-				// clone without reactivity
-				this.initialData[field] = JSON.parse(JSON.stringify(data[field]))
+				(this as any)[field] = snapshot(data[field])
+				this.initialData[field] = snapshot(data[field])
 			}
 		}
 	}
 
 	setCurrentDataAsInitial() {
-		this.initialData = JSON.parse(JSON.stringify(this.data())) as T
+		this.initialData = snapshot(this.rawData())
 	}
 
 	data() {
@@ -265,10 +287,28 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 		return data as T
 	}
 
+	/**
+	 * The same values as {@link data}, with Vue's proxies stripped so the result can be handed
+	 * to {@link snapshot}. Kept apart from `data()` on purpose: reading a field through its
+	 * proxy is what registers the dependency, so the dirtiness check has to keep using the
+	 * proxied form or a change nested inside a field would never be noticed.
+	 */
+	private rawData(): T {
+		const data: any = {}
+
+		for (const property in this.defaultData) {
+			data[property] = toRaw((this as any)[property])
+		}
+
+		return data as T
+	}
+
 	reset() {
 		for (const field in this.defaultData) {
-			(this as any)[field] = this.defaultData[field]
-			this.initialData[field] = this.defaultData[field]
+			// Snapshotted separately, or the field and the baseline would be the same object
+			// and the form could never read as dirty again.
+			(this as any)[field] = snapshot(this.defaultData[field])
+			this.initialData[field] = snapshot(this.defaultData[field])
 		}
 
 		this.errors.clear()
@@ -293,9 +333,20 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 		this.errors.clear()
 		this._processing = true
 
-		const submitData = {
-			...JSON.parse(JSON.stringify(this.data())),
-			...config.dataOverrides
+		let submitData: Record<string, any>
+
+		try {
+			submitData = {
+				...snapshot(this.rawData()),
+				...config.dataOverrides
+			}
+		} catch (e) {
+			// Nothing has been sent, so there is no `.finally()` coming to release the flag.
+			// Left set, it would fail the in-flight check above on every later submit and the
+			// form would go quiet for the rest of its life.
+			this._processing = false
+
+			throw e
 		}
 
 		// `get` and `delete` take a request config where the other verbs take a body, so the

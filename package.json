@@ -1,7 +1,7 @@
 {
   "name": "wirevue",
   "version": "0.0.0",
-  "description": "A Vue 3 form helper for Laravel back ends.",
+  "description": "Vue 3 helpers for Laravel back ends.",
   "type": "module",
   "private": true,
   "scripts": {

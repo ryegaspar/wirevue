@@ -4,9 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Vue 3 form helper for Laravel back ends, being extracted into a standalone package. It holds
-field state, tracks dirtiness, submits over axios, records Laravel's 422 field errors against the
-fields that produced them, and returns a chainable outcome-named handle
+`wirevue`, a Vue 3 helper package for Laravel back ends, being extracted from an existing
+application. **The form helper is the first module, not the whole package** — `useDatatable` and
+`useFilters` are expected to follow, which is why the directory layout and `exports` shape are
+open questions rather than settled ones. See "Package scope" in `documentation/todo.md`.
+
+The form module holds field state, tracks dirtiness, submits over axios, records Laravel's 422
+field errors against the fields that produced them, and returns a chainable outcome-named handle
 (`onSuccess` / `onValidation` / `onFailure` / `onFinally`).
 
 ## Commands
@@ -59,9 +63,9 @@ correct any line references that moved.
 Already rejected: a transport adapter interface, a bundled fetch/XHR client, a package-owned
 `axios.create()`, an `onSessionExpired` hook, and CSRF refresh-and-retry.
 
-## Architecture
+## Architecture — the form module
 
-Two modules, ~380 lines total.
+Two files, ~460 lines. This is all `src/` holds today.
 
 **`src/Form.ts`**
 
