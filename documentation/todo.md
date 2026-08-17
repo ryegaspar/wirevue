@@ -25,14 +25,13 @@ turned up. `npm test` (68 tests), `npm run lint` and `npm run typecheck` all pas
 declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
 repo. See Packaging for what was verified rather than assumed.
 
-**The breaking API changes are underway.** The `Errors` dual-storage collapse has landed, and
-took the empty-field-bag edge with it. Two left, and they are what the migration is waiting on:
-the `is_dirty` rename (15 call sites), and whatever `inert()` and the drop-duplicate-submit rule
-become. They belong in one pass — each costs a sweep through the app's call sites, and doing
-them separately means doing the sweep repeatedly. The collapse escaped that: own properties won,
-which is the representation every call site already used, so it swept nothing.
+**The breaking API changes are nearly done.** The `Errors` dual-storage collapse has landed and
+took the empty-field-bag edge with it; so has `inert()`, which settled the duplicate-submit rule
+with it. Neither swept a call site — the collapse kept the representation the app already used,
+and the drop rule is unchanged in when it fires, only in what the handle then does.
 
-The `console.error` hook is small and can ride along with that pass.
+**One left, and it is what the migration is waiting on: the `is_dirty` rename**, 15 call sites.
+The `console.error` hook is small and can ride along with it.
 
 Worth doing before or alongside it, now that the build exists: add the package to the consuming
 app as a `file:` dependency *alongside* its existing helper and import it in one throwaway spot.
@@ -94,6 +93,16 @@ Rejected: a transport adapter interface, a bundled fetch/XHR client, a package-o
 `axios.create()` instance, an `onSessionExpired` hook, and CSRF refresh-and-retry. All of
 them trade away automatic interceptor coverage for flexibility nobody asked for. Revisit
 only if a consumer genuinely cannot take an axios dependency.
+
+**A duplicate submit is dropped, never cancelled.** A submit made while one is in flight is not
+sent at all. Aborting the request in flight instead would not stop the handler already running
+on the server — an abort only stops the client listening — so the two would overlap, both
+complete, and only the second answer would ever be seen. A double-click on a create endpoint
+means two rows, which no database transaction prevents: two committed transactions are still two
+rows. Real cancellation needs the server's cooperation, through a lock or an idempotency key,
+and that is application work rather than something this package can offer.
+
+Rejected: `cancel()` and an `AbortController` on the request.
 
 **One consumer, and it is the escort app.** This is for your own projects, not npm at large,
 and the app switches to consuming the package rather than keeping its copy. Two consequences:
@@ -258,13 +267,15 @@ Painful to change once published.
       `clearErrors(...fields)`, `hasErrors`, `wasSuccessful`. All additive, so none of them
       freeze the API; build one when a call site needs it. `setError()` shrank to sugar when the
       storage collapsed — `form.errors.email = '…'` is now a first-class message, counted by
-      `any()` and returned by `all()` — and `hasErrors` is `any()` under another name. The exception is `cancel()` via
-      `AbortController`, which would let the silent drop-duplicate-submit rule at
-      `src/Form.ts:262` become something the caller controls — decide that rule's fate
-      alongside the `inert()` item below, because together they are breaking.
-- [ ] **`FormRequest.inert()`** — `src/Form.ts:118-120` returns a promise that never settles,
-      so `onFinally` never runs and the promise is retained forever. Decide whether a dropped
-      submit should be observable at all.
+      `any()` and returned by `all()` — and `hasErrors` is `any()` under another name.
+      `cancel()` is not on this list; see the duplicate-submit decision above.
+- [x] **`FormRequest.inert()`.** A dropped submit runs no outcome handler, runs `onFinally`, and
+      rejects its promise. Nothing reached the server, so there is no result to report;
+      `onFinally` is the cleanup a call site pairs with the attempt it just made; and a promise
+      left pending strands whatever awaited it for the life of the page. It settles under a
+      fourth `OutcomeKind`, `dropped`, that nothing can register against — which is also what
+      keeps it out of the unwatched-failure warning. Five tests in `tests/Form/dropped.test.ts`,
+      four failing first.
 - [x] **Dead code:** the `// region not used functions` block. Settled with the collapse above.
       `toJSON()` went: it existed to hide `store` from `JSON.stringify`, and with one
       representation the default serialisation already emits exactly what it emitted. `get()`,
@@ -340,11 +351,14 @@ Painful to change once published.
 ## Relationship to the escort app
 
 **Decided: the app switches to consuming the package.** Its `resources/js/Helpers/Form.ts` goes
-away once the breaking items have landed together — the `is_dirty` rename, `get`/`delete`
-moving to `params`, and whatever `inert()` and the duplicate-submit rule become. The `Errors`
-storage collapse was on this list and has landed; it sweeps no call sites, because the
-representation it kept is the one they all used. Everything else is additive and can follow at
-any time.
+away once the breaking items have landed — the `is_dirty` rename and `get`/`delete` moving to
+`params`, both of which are all that is left. The `Errors` storage collapse and the `inert()`
+change were on this list and have landed; neither sweeps a call site. Everything else is
+additive and can follow at any time.
+
+Worth knowing before the sweep: the app's `onFailure` handlers overwhelmingly emit a message and
+close their modal, and its nine `onFinally` handlers are captcha-token resets and password
+clearing. That is why a dropped submit reaches the second and not the first.
 
 ~~Watch on the way over: `get()` and `delete()` have never actually sent their payload, so fixing
 that bug means those requests start carrying data the server has never received.~~ **Checked, and

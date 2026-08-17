@@ -103,7 +103,12 @@ export class FormError extends Error {
 	}
 }
 
-type OutcomeKind = 'success' | 'validation' | 'failure'
+/**
+ * `dropped` is the outcome of a submit that was never sent. Nothing can be registered against
+ * it — there is no `onDropped` — so it exists to give such a handle somewhere to settle that is
+ * not one of the three outcomes a call site is waiting on.
+ */
+type OutcomeKind = 'success' | 'validation' | 'failure' | 'dropped'
 
 /**
  * The handle every submit returns. Each handler names the outcome it answers to, which is
@@ -123,16 +128,25 @@ export class FormRequest<R = any> {
 		success: [],
 		validation: [],
 		failure: [],
+		dropped: [],
 		finally: []
 	}
 
 	private flushing = false
 
-	constructor(public readonly promise: Promise<R>) {
+	constructor(public readonly promise: Promise<R>, private readonly dropped = false) {
 		promise.then(
 			(data: R) => this.settle('success', data),
-			(error: FormError) => this.settle(error.isValidation ? 'validation' : 'failure', error)
+			(error: FormError) => this.settle(this.rejectionKind(error), error)
 		)
+	}
+
+	private rejectionKind(error: FormError): OutcomeKind {
+		if (this.dropped) {
+			return 'dropped'
+		}
+
+		return error.isValidation ? 'validation' : 'failure'
 	}
 
 	onSuccess(handler: (data: R) => void): this {
@@ -157,7 +171,8 @@ export class FormRequest<R = any> {
 
 	/**
 	 * Runs on every outcome, after the handler for that outcome — including when the outcome
-	 * arrived before either was attached. The one case that cannot be ordered is a handler
+	 * arrived before either was attached, and including a submit dropped for one already in
+	 * flight, which runs this and nothing else. The one case that cannot be ordered is a handler
 	 * attached in a later task than the `finally` it is meant to precede, by which point the
 	 * cleanup has already run.
 	 */
@@ -166,11 +181,30 @@ export class FormRequest<R = any> {
 	}
 
 	/**
-	 * A handle for a submit that was never sent, because one was already in flight. It
-	 * settles for nothing, so none of the handlers chained onto it run.
+	 * A handle for a submit that was never sent, because one was already in flight.
+	 *
+	 * No outcome handler runs. Nothing reached the server, so there is no result to report, and
+	 * reporting it as a failure would have a call site show an error and tear down its dialog
+	 * while the submit that *is* in flight is still running — on nothing worse than a
+	 * double-click. The submit in flight reports for itself.
+	 *
+	 * `onFinally` does run: it is the cleanup a call site pairs with the attempt it just made,
+	 * and the attempt is over. The promise rejects rather than staying pending, because a
+	 * promise that never settles strands whatever awaited it for the life of the page.
 	 */
 	static inert<R = any>(): FormRequest<R> {
-		return new FormRequest<R>(new Promise<R>(() => {}))
+		const dropped = new FormError(
+			'A submit is already in flight.',
+			0,
+			{},
+			false,
+			undefined,
+			undefined
+		)
+
+		// Rejected before anything can observe it, and the constructor attaches its own handler
+		// on the next line, so it is never an unhandled rejection.
+		return new FormRequest<R>(Promise.reject(dropped), true)
 	}
 
 	private register(kind: OutcomeKind | 'finally', handler: (payload?: any) => void): this {
@@ -417,7 +451,10 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	 * Sends the form and hands back a {@link FormRequest} to hang the outcome handlers on.
 	 * A submit made while one is already in flight is dropped rather than queued, so a
 	 * double-click cannot fire two requests or let the second one's `errors.clear()` wipe
-	 * what the first recorded.
+	 * what the first recorded. Dropping rather than cancelling is deliberate: aborting the
+	 * request in flight would not stop the handler already running on the server, so the two
+	 * would overlap and both complete, with only the second one's answer ever seen.
+	 * See {@link FormRequest.inert} for what the dropped submit's handle does.
 	 */
 	submit(action: HttpAction, route: string, options: SubmitOptions<T> = {}): FormRequest {
 		if (this._processing) {

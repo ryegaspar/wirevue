@@ -91,6 +91,17 @@ reached the server carries status 0 and an empty body rather than nothing at all
 To drive a request by hand, `form.post('/users').promise` settles for every outcome, validation
 included.
 
+### Double submits
+
+A submit made while one is already in flight is **dropped**, not queued and not cancelled: no
+second request goes out. The handle you get back runs `onFinally` and no outcome handler — the
+submit still in flight will report its own result — and its promise rejects, so anything
+awaiting it resumes rather than hanging.
+
+Cancelling instead would not help. Aborting only stops the browser listening; the handler on the
+server runs to completion either way, so the two would overlap and both take effect while you
+saw only the second one's answer.
+
 ### Options
 
 ```js

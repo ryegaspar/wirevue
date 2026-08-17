@@ -68,8 +68,15 @@ correct any line references that moved.
   default instance" a different object from the consumer's, with no error.
 - **Never write to `axios.defaults`.** Anything the package needs goes in per-request config.
 
+- **A duplicate submit is dropped, never cancelled.** Aborting the request in flight would not
+  stop the handler already running on the server, so the two would overlap and both complete
+  with only the second answer seen — two rows on a create endpoint, which no database
+  transaction prevents, since two committed transactions are still two rows. Real cancellation
+  needs a server-side lock or idempotency key, which is application work.
+
 Already rejected: a transport adapter interface, a bundled fetch/XHR client, a package-owned
-`axios.create()`, an `onSessionExpired` hook, and CSRF refresh-and-retry.
+`axios.create()`, an `onSessionExpired` hook, CSRF refresh-and-retry, and `cancel()` via
+`AbortController`.
 
 ## Architecture — the form module
 
@@ -89,9 +96,11 @@ Two files behind `src/form/index.ts`, ~580 lines. This is all `src/` holds today
   `Date` and a `File` a `File` — a JSON round trip flattened both and left the field
   permanently dirty. It throws on anything with no structured-clone representation, a function
   most likely, so callers holding state across the call must release it before that escapes.
-- `submit()` drops — does not queue — a submit made while one is in flight, returning
-  `FormRequest.inert()`, so a double-click cannot fire twice or let the second submit's
-  `errors.clear()` wipe what the first recorded. `_processing` is released in `.finally()`
+- `submit()` drops — does not queue, and does not cancel — a submit made while one is in flight,
+  returning `FormRequest.inert()`, so a double-click cannot fire twice or let the second submit's
+  `errors.clear()` wipe what the first recorded. That handle runs `onFinally` and no outcome
+  handler, and rejects its promise; it settles under a fourth `OutcomeKind`, `dropped`, that
+  nothing can register against. `_processing` is released in `.finally()`
   *before* any call-site handler runs, so a button bound to `processing` is already enabled when
   a handler opens a dialog.
 - `FormError.from()` normalises every rejection: `status` and `data` are always present (a request
