@@ -31,17 +31,18 @@ the `is_dirty` → `isDirty` rename have all landed. `get`/`delete` moving to `p
 on paper only — the app never called either. So the API is frozen as far as the migration is
 concerned, and everything still open below is additive.
 
-**Next: the migration itself.** Two steps, in this order:
+**The migration is deferred, and it lives in `documentation/migration.md`.** Installing the
+package into the escort app and sweeping its call sites is work in the app rather than work here.
+That document holds the two steps, what the sweep actually touches, and what to know before
+starting it. Nothing in this file waits on it.
 
-1. Add the package to the app as a `file:` dependency *alongside* its existing helper and import
-   it in one throwaway spot. Move no call sites. The linked-consumer check already covers
-   resolution, types and the ESM build, so what this adds is the app's own bundler and
-   TypeScript config — which is where a remaining `exports`-map problem would surface, and much
-   better there than mid-sweep.
-2. Sweep the call sites and delete `resources/js/Helpers/Form.ts`. The only rename to apply is
-   `is_dirty` → `isDirty`, 15 sites.
+**Next here**, none of it blocking, in rough order of cheapness:
 
-The `console.error` hook is small and additive; it can land any time.
+- The `console.error` hook. Small, additive, and two call sites are already waiting for it.
+- Reserved-name collisions and nested error keys. Both are shape decisions, and shape decisions
+  get more expensive the longer anything else is built on top of them.
+- `isDirty` memoization, `FormData`, and the deferred surface. All larger, all additive.
+- Extracting `useDatatable`, which brings the optional-peer question in "Package scope" with it.
 
 ## Package scope
 
@@ -400,39 +401,14 @@ Painful to change once published.
 
 ## Relationship to the escort app
 
-**Decided: the app switches to consuming the package.** Its `resources/js/Helpers/Form.ts` goes
-away, and every breaking change it was waiting on has landed. **The whole sweep is one rename:**
-`is_dirty` → `isDirty`, 15 sites. `get`/`delete` moving to `params` touches nothing, the `Errors`
-storage collapse kept the representation the call sites already used, and the `inert()` change
-alters only what a dropped submit's handle does, not when one is dropped.
+**Decided: the app switches to consuming the package,** and its `resources/js/Helpers/Form.ts`
+goes away. Every breaking change it was waiting on has landed, so what is left is a sweep through
+the app — deferred, and written up in `documentation/migration.md`: the two steps, the one rename
+the sweep costs, what to know going in, and an app-side `InputNumber` bug that will look like a
+package regression the day the switch happens.
 
-Worth knowing before the sweep: the app's `onFailure` handlers overwhelmingly emit a message and
-close their modal, and its nine `onFinally` handlers are captcha-token resets and password
-clearing. That is why a dropped submit reaches the second and not the first.
-
-~~Watch on the way over: `get()` and `delete()` have never actually sent their payload, so fixing
-that bug means those requests start carrying data the server has never received.~~ **Checked, and
-there is nothing to watch:** the app calls `post` (25), `put` (22) and `patch` (3) and never
-calls `form.get()` or `form.delete()` at all, across all four form variables (`form`,
-`approveForm`, `rejectForm`, `reviewForm`). No route starts receiving anything, and the fix
-sweeps no call sites — so it is breaking on paper only. The ~55 direct `axios.delete` calls
-elsewhere do not go through the helper and are unaffected.
-
-**An app-side bug, not a package one: `InputNumber` only writes its model on blur.** PrimeVue 5
-routes typing through `updateValue` → `handleOnInput`, which emits an `input` event and nothing
-else; `update:modelValue` is emitted from `writeValue`, reached only from blur, Tab/Enter,
-Home/End, the clear button and the spinners
-(`primevue/inputnumber/index.mjs`, `@primevue/core/baseeditableholder`). So `v-model` on one of
-these leaves the field — and therefore `isDirty`, and therefore a Save button bound to it —
-stale until focus leaves. `InputText` and `Textarea` both write on every keystroke, so only the
-16 `<InputNumber>` call sites are affected. Ten of those sit behind a dirtiness-gated button:
-`TransferModal`, `SettleBookingModal`, `TransactionModal`, `UpdateBookingStatusModal` (one
-each), `RateModal` (three), and `Escort/Profile` — one directly, two more through the
-`StatisticsFields` group it renders, both gated by its `canSubmit` computed. The rest sit on
-forms that gate on `processing` only, or on filters. Fix at the call site with
-`@input="form.field = $event.value"`; check the caret does not jump on the ones that format.
-
-Its `bootstrap.js` registers the 401/419 reload on the global axios instance and covers form
-submits today only because the helper imports that same instance. That keeps working under the
-settled design. Its global `X-Requested-With` line stays needed regardless, for `useDatatable`
-and the ~55 direct `axios.delete` call sites.
+Two things stay here because they shape the package rather than the migration. The app is the
+only consumer, which is why breaking changes were front-loaded into one pass and why surface
+nobody calls does not get built — see "One consumer" under Settled decisions. And every fix on the
+bug list landed here and not in the app's copy, so until the switch happens the app runs without
+them.
