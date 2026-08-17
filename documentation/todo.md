@@ -8,30 +8,31 @@ The form module holds field state, tracks dirtiness, submits over axios, records
 field errors against the fields that produced them, and hands back a chainable outcome-named
 handle (`onSuccess` / `onValidation` / `onFailure` / `onFinally`).
 
-`src/Form.ts` and `src/Errors.ts` started as verbatim copies of the escort app's
-`resources/js/Helpers/`. **They have since diverged.** `Form.ts` is 409 lines against the
-app's 329, and the clone rewrite moved the middle of the file, so line references below no
-longer point at either copy reliably. `Errors.ts` is still byte-identical at 52 lines. Treat
-the references as "roughly here, find the symbol"; they want re-deriving as symbol names once
-the bug pass settles.
+`src/form/Form.ts` and `src/form/Errors.ts` started as verbatim copies of the escort app's
+`resources/js/Helpers/`. **They have since diverged**, in path as well as content: the files
+moved under `src/form/` when the module layout settled, `Form.ts` is 520 lines against the app's
+329, and `Errors.ts` 61 against its 52 now the dual storage is gone. Line references below no
+longer point at either copy reliably — treat them as "roughly here, find the symbol". Prefer
+naming the symbol when writing new ones.
 
 ## Where this stands
 
-**The bug list is clear.** Nine down, with one item left over that the fixes themselves turned
-up: a bag whose every field is empty, which routes to `onValidation` with nothing to record.
-`npm test` (61 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints 33
-`no-explicit-any` warnings deliberately; see the ESLint item.
+**The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
+turned up. `npm test` (68 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+29 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
 declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
 repo. See Packaging for what was verified rather than assumed.
 
-**Next up: the breaking API changes**, which are what the migration is now waiting on — the
-`is_dirty` rename (15 call sites), the `Errors` dual-storage collapse, and whatever `inert()`
-and the drop-duplicate-submit rule become. They are listed as one pass on purpose: each costs a
-sweep through the app's call sites, and doing them separately means doing the sweep repeatedly.
+**The breaking API changes are underway.** The `Errors` dual-storage collapse has landed, and
+took the empty-field-bag edge with it. Two left, and they are what the migration is waiting on:
+the `is_dirty` rename (15 call sites), and whatever `inert()` and the drop-duplicate-submit rule
+become. They belong in one pass — each costs a sweep through the app's call sites, and doing
+them separately means doing the sweep repeatedly. The collapse escaped that: own properties won,
+which is the representation every call site already used, so it swept nothing.
 
-The empty-bag edge and the `console.error` hook are small and can ride along with that pass.
+The `console.error` hook is small and can ride along with that pass.
 
 Worth doing before or alongside it, now that the build exists: add the package to the consuming
 app as a `file:` dependency *alongside* its existing helper and import it in one throwaway spot.
@@ -144,13 +145,15 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       field with no message — an empty array, a number, a null — is now skipped rather than
       recorded as `undefined`, which used to make `any()` report a failure with nothing to show.
       Five tests in `tests/Form/Errors.test.ts`, four failing first.
-- [ ] **A bag whose every field is empty is the previous bug one level down.** `{ email: [] }`
-      passes `isFieldErrors` — it is a non-empty object — so it routes to `onValidation`, and
-      `record()` now correctly stores nothing from it. Same silent submit as `errors: {}`, one
-      level in. Either teach `isFieldErrors` to require a usable message, or decide the outcome
-      from what `record()` actually stored rather than from the shape that arrived — the second
-      is a single source of truth, but `FormError.from` cannot see the `Errors` instance today.
-      Settle it alongside the dual-storage collapse below. Not reachable from Laravel, which
+- [x] **A bag whose every field is empty is the previous bug one level down.** `{ email: [] }`
+      passes `isFieldErrors` — it is a non-empty object — so it routed to `onValidation` with
+      nothing recorded. Fixed the second way, from what `record()` stored: the submit's `catch`
+      records first and then sets `error.isValidation = this.errors.any()`, so the outcome and
+      the rendered messages can no longer disagree. `isFieldErrors` stays, guarding `record()`
+      from a non-bag rather than deciding the outcome, and `FormError.from` keeps its
+      shape-based answer for a standalone caller. Two tests in `tests/Form/validation.test.ts`,
+      one failing first. What made this affordable is the dual-storage collapse below: `any()`
+      is now the single source of truth it was not before. Not reachable from Laravel, which
       never sends an empty array for a field.
 - [x] **`onFinally` ordering breaks for handlers attached after settlement.** Both halves fixed.
       A flush triggered by a late registration now waits a microtask, which is what lets the
@@ -228,9 +231,18 @@ Painful to change once published.
       or `isDirty` silently shadows the API with no type error. `errors` has the same problem
       against `clear`, `record`, `get`, `any`, `all`, `store`. No collisions exist in the
       escort app today. Throw in dev on collision, and document the reserved list.
-- [ ] **Collapse `Errors`' dual storage** — `src/Errors.ts:4`. `store` plus own properties,
-      synced only inside `record`/`clear`; `any()` reads one and `get()` prefers the other,
-      so a direct `form.errors.foo = 'x'` desyncs them. Pick one representation.
+- [x] **Collapse `Errors`' dual storage** — `src/form/Errors.ts`. **Own properties won**, and
+      the private `store` is gone: they are the representation a template reads and the one
+      `ErrorsFor<T>` types, so the store was the copy that could be dropped without changing a
+      single call site. `any()` counts own keys, `all()` spreads them, `get()` reads one — a
+      direct `form.errors.foo = 'x'` now shows up in all three. Four tests in
+      `tests/Form/Errors.test.ts`, two failing first (`any()` and `all()` were blind to a direct
+      write; `get()` and `clear()` already read the surviving representation, so those two pin
+      rather than demonstrate).
+      One more test guards the thing the collapse could plausibly have broken: `any()` counts
+      keys where it used to read a property, and a key being *added* is a different
+      notification, so an `effect` on it must still re-run on `record()` and `clear()`. Verified
+      it fails against an untracked enumeration rather than assumed.
 - [ ] **Nested error keys.** Laravel sends `items.0.name`. It is stored under that literal
       key so bracket access works, but `ErrorsFor<T>` does not model it and there is no typed
       accessor. Decide the shape before the API is frozen.
@@ -244,17 +256,23 @@ Painful to change once published.
       and `console.error` only puts it where a developer happens to be looking.
 - [ ] **Missing surface — deferred.** `transform()`, `only()` / partial submit, `setError()`,
       `clearErrors(...fields)`, `hasErrors`, `wasSuccessful`. All additive, so none of them
-      freeze the API; build one when a call site needs it. The exception is `cancel()` via
+      freeze the API; build one when a call site needs it. `setError()` shrank to sugar when the
+      storage collapsed — `form.errors.email = '…'` is now a first-class message, counted by
+      `any()` and returned by `all()` — and `hasErrors` is `any()` under another name. The exception is `cancel()` via
       `AbortController`, which would let the silent drop-duplicate-submit rule at
       `src/Form.ts:262` become something the caller controls — decide that rule's fate
       alongside the `inert()` item below, because together they are breaking.
 - [ ] **`FormRequest.inert()`** — `src/Form.ts:118-120` returns a promise that never settles,
       so `onFinally` never runs and the promise is retained forever. Decide whether a dropped
       submit should be observable at all.
-- [ ] **Dead code:** the `// region not used functions` block at `src/Errors.ts:27-51`. Decide
-      it together with the dual-storage collapse above — `get()` and `any()` read the two
-      representations differently, so what survives depends on which one wins. (The commented-out
-      `// this.initialData = {}` went with the clone rewrite.)
+- [x] **Dead code:** the `// region not used functions` block. Settled with the collapse above.
+      `toJSON()` went: it existed to hide `store` from `JSON.stringify`, and with one
+      representation the default serialisation already emits exactly what it emitted. `get()`,
+      `any()` and `all()` stayed — `any()` and `all()` are documented in the README and `any()`
+      now decides the validation outcome, and `get()` is the accessor for keys a declared
+      property cannot reach, which is what Laravel's `items.0.name` needs. The region marker
+      went with them. (The commented-out `// this.initialData = {}` went with the clone
+      rewrite.)
 
 ## Packaging
 
@@ -291,23 +309,25 @@ Painful to change once published.
       thing in both repos. Dropped as app-only: `eslint-plugin-vue`, `better-tailwindcss`, the
       generated-file ignores, most browser globals. Two deliberate additions, both flagged in
       `eslint.config.js`:
-      - `@typescript-eslint/no-explicit-any` as a **warning** (33 of them). The escort config
+      - `@typescript-eslint/no-explicit-any` as a **warning** (29 of them, down from 33 when the
+        `Errors` collapse replaced its casts with one narrow internal type). The escort config
         does not enable typescript-eslint's recommended set at all, so this never fires there.
         Kept because the response-typing and `FormError` items below are what retire them.
       - `no-trailing-spaces` + `eol-last`. **Worth porting back:** the escort `.editorconfig`
         already asks for both, but no ESLint rule enforces them, so `object-curly-newline`'s
         fixer emits trailing spaces that the editor then silently strips — `eslint --fix` and
         the editor disagree about files nobody has touched.
-- [ ] Tests for the remaining bugs, written failing-first with each fix. The clone, aliasing
-      and stranded-`processing` ones are done — 11 tests in `tests/Form/snapshots.test.ts` — as is
-      `deepEqual`, 12 tests in `tests/Form/dirtiness.test.ts` (6 of them failing first: two stack
-      overflows, two `NaN`, two array-against-object; the last three pin that a watcher on
-      `is_dirty` re-runs on the write itself, which is what rules the package out when
-      dirtiness looks like it is lagging an input). Each was verified to fail against the old
-      behaviour before the fix went in. Worth keeping that
-      habit: the aliasing and `Date` bugs needed *separate* reverts to demonstrate, because a
-      JSON round trip deep-copies just as well as `structuredClone` and would have made the
-      aliasing tests pass for the wrong reason.
+- [x] Tests for every bug on the list, written failing-first with each fix — 68 across eight
+      files. The clone, aliasing and stranded-`processing` ones are 11 tests in
+      `tests/Form/snapshots.test.ts`; `deepEqual` is 12 in `tests/Form/dirtiness.test.ts` (6 of
+      them failing first: two stack overflows, two `NaN`, two array-against-object; the last
+      three pin that a watcher on `is_dirty` re-runs on the write itself, which is what rules
+      the package out when dirtiness looks like it is lagging an input). Each was verified to
+      fail against the old behaviour before the fix went in. **Keep the habit** — it has caught
+      two tests that would have passed for the wrong reason. The aliasing and `Date` bugs needed
+      *separate* reverts to demonstrate, because a JSON round trip deep-copies just as well as
+      `structuredClone`; and the `any()` reactivity test passes under both storage schemes, so
+      it was checked against an untracked key enumeration instead.
 - [x] README. Leads on the peers and on *requests go through your default axios instance, so
       your interceptors apply* — with the corollary that the package never writes to
       `axios.defaults`. Then the API: submitting, the four outcome handlers as a table, options,
@@ -321,8 +341,10 @@ Painful to change once published.
 
 **Decided: the app switches to consuming the package.** Its `resources/js/Helpers/Form.ts` goes
 away once the breaking items have landed together — the `is_dirty` rename, `get`/`delete`
-moving to `params`, whatever `inert()` and the duplicate-submit rule become, and the `Errors`
-storage collapse. Everything else on the list is additive and can follow at any time.
+moving to `params`, and whatever `inert()` and the duplicate-submit rule become. The `Errors`
+storage collapse was on this list and has landed; it sweeps no call sites, because the
+representation it kept is the one they all used. Everything else is additive and can follow at
+any time.
 
 ~~Watch on the way over: `get()` and `delete()` have never actually sent their payload, so fixing
 that bug means those requests start carrying data the server has never received.~~ **Checked, and

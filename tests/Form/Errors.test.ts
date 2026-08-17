@@ -4,6 +4,9 @@ import {
 import {
 	describe, expect, it
 } from 'vitest'
+import {
+	effect, nextTick
+} from 'vue'
 import useForm, { Errors } from '../../src/form'
 
 /**
@@ -65,5 +68,85 @@ describe('recording a field error', () => {
 		await form.post('/users').onValidation(() => {}).promise.catch(() => {})
 
 		expect(form.errors.email).toBe('The email is invalid.')
+	})
+})
+
+/**
+ * The messages a template reads are the messages, and there is nothing kept beside them. A
+ * second copy answers the same question differently the moment anything writes a message
+ * without going through `record()` — leaving a message rendering under an input while `any()`
+ * reports the form is fine, or the reverse.
+ */
+describe('a message written straight onto errors', () => {
+	it('counts as a recorded failure', () => {
+		const form = useForm({ email: '' })
+
+		form.errors.email = 'Pick another.'
+
+		expect(form.errors.any()).toBe(true)
+	})
+
+	it('is enumerated with the rest', () => {
+		const form = useForm({
+			email: '',
+			name: ''
+		})
+
+		form.errors.record({ name: [ 'The name is required.' ] })
+		form.errors.email = 'Pick another.'
+
+		expect(form.errors.all()).toEqual({
+			name: 'The name is required.',
+			email: 'Pick another.'
+		})
+	})
+
+	it('is read back by get', () => {
+		const form = useForm({ email: '' })
+
+		form.errors.email = 'Pick another.'
+
+		expect(form.errors.get('email')).toBe('Pick another.')
+	})
+
+	it('is discarded by clear, along with everything else', () => {
+		const form = useForm({ email: '' })
+
+		form.errors.email = 'Pick another.'
+		form.errors.clear()
+
+		expect(form.errors.email).toBeUndefined()
+		expect(form.errors.any()).toBe(false)
+		expect(form.errors.all()).toEqual({})
+	})
+})
+
+/**
+ * `any()` counts the properties rather than reading one, and a property being added is a
+ * different notification from a property changing. A summary bound to it — an error banner, a
+ * disabled Save — has to re-run when the first message lands and again when it is cleared, or
+ * it states the opposite of what the inputs beneath it are showing.
+ */
+describe('a watcher on any()', () => {
+	it('re-runs when a message is recorded and when it is cleared', async () => {
+		const form = useForm({ email: '' })
+
+		const seen: boolean[] = []
+
+		effect(() => {
+			seen.push(form.errors.any())
+		})
+
+		form.errors.record({ email: [ 'The email is invalid.' ] })
+
+		await nextTick()
+
+		form.errors.clear()
+
+		await nextTick()
+
+		expect(seen).toEqual([
+			false, true, false
+		])
 	})
 })

@@ -117,6 +117,13 @@ form.errors.clear()      // discard them
 Laravel's 422 field errors are recorded against the fields that produced them. Each submit
 clears what the last one recorded.
 
+The messages are held as properties of `form.errors` and nowhere else, so one you assign
+yourself — `form.errors.email = 'Already taken.'` — renders and counts in `any()` and `all()`
+exactly like a recorded one, and is cleared by the same `clear()`.
+
+A 422 only reaches `onValidation` if it left a message on at least one field. One that names no
+field, or names fields with no message, is a failure carrying the response's own message.
+
 ### Dirtiness
 
 ```js

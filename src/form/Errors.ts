@@ -1,9 +1,21 @@
 export type ErrorsFor<T> = Partial<Record<keyof T & string, string | undefined>>
-export default class Errors<K extends string = string> {
-	// optional internal store kept for compatibility if needed
-	private store: Partial<Record<K, string>> = {}
 
+/** The messages as their own object, for the reads that cannot go through a declared key. */
+type MessageBag = Record<string, string | undefined>
+
+/**
+ * The messages recorded against a form's fields, held as own properties so `form.errors.email`
+ * reads in a template and `ErrorsFor<T>` can type it.
+ *
+ * Those properties are the only representation. A second copy kept alongside them is a second
+ * answer to "is this field at fault", and the two part company as soon as anything writes a
+ * message without going through `record()` — leaving a message rendering under an input while
+ * `any()` reports the form is fine, or the reverse.
+ */
+export default class Errors<K extends string = string> {
 	record(errors: Record<string, string | string[]>) {
+		const fields = this as unknown as MessageBag
+
 		Object.keys(errors)
 			.forEach(field => {
 				const value = errors[field]
@@ -18,45 +30,32 @@ export default class Errors<K extends string = string> {
 				// that no input can show and no message describes.
 				if (typeof msg !== 'string') return
 
-				this.store[field as K] = msg;
-
-				(this as any)[field] = msg
+				fields[field] = msg
 			})
 	}
 
 	clear() {
-		Object.keys(this).forEach(key => {
-			if (key === 'store') return
+		const fields = this as unknown as MessageBag
 
-			delete (this as any)[key]
+		// Every own property is a message; the methods live on the prototype.
+		Object.keys(this).forEach(field => {
+			delete fields[field]
 		})
-
-		this.store = {}
 	}
 
-	// region not used functions
+	/**
+	 * The message for a field, for keys a declared property cannot reach: Laravel names a
+	 * nested field `items.0.name`, which `ErrorsFor<T>` does not model.
+	 */
 	get(field: K): string | undefined {
-		return (this as any)[field as string] ?? this.store[field]
+		return (this as unknown as MessageBag)[field]
 	}
 
-	any(): boolean { // not used yet
-		return Object.keys(this.store).length > 0
+	any(): boolean {
+		return Object.keys(this).length > 0
 	}
 
 	all(): Partial<Record<K, string>> {
-		return { ...this.store }
+		return { ...this as unknown as MessageBag } as Partial<Record<K, string>>
 	}
-
-	toJSON(): Partial<Record<K, string>> {
-		const out: Partial<Record<K, string>> = {}
-
-		Object.keys(this).forEach(key => {
-			if (key === 'store') return
-			const v = (this as any)[key]
-			if (v !== undefined) out[key as K] = v
-		})
-
-		return out
-	}
-	// endregion
 }

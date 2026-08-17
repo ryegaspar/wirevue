@@ -67,6 +67,8 @@ export class FormError extends Error {
 		message: string,
 		public status: number,
 		public data: any,
+		// Not readonly: a bag that passes for field errors here can still turn out to hold no
+		// message at all, and whoever records it downgrades the outcome to a plain failure.
 		public isValidation: boolean,
 		public response: any,
 		// Shadows the built-in `Error.cause` instead of populating it through
@@ -469,6 +471,13 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 
 				if (error.isValidation) {
 					this.errors.record(error.data.errors)
+
+					// The outcome follows what was stored, not the shape that arrived: a bag
+					// whose fields all carry an empty array is a non-empty object holding no
+					// message, and routing that to `onValidation` fails the submit in silence —
+					// no field marked, and the handler that would have shown the response
+					// message never called.
+					error.isValidation = this.errors.any()
 				}
 
 				throw error

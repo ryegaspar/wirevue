@@ -81,6 +81,61 @@ describe('a 422 with nothing to record', () => {
 		expect(onValidation).not.toHaveBeenCalled()
 	})
 
+	it('treats a bag whose every field carries no message as a failure', async () => {
+		const { client } = createClient(async () => {
+			throw httpError(422, {
+				message: 'The given data was invalid.',
+				errors: { email: [] }
+			})
+		})
+		const form = useForm({ email: 'ada@example.com' }, { client })
+		const onValidation = vi.fn()
+		const onFailure = vi.fn()
+
+		await form.post('/users')
+			.onValidation(onValidation)
+			.onFailure(onFailure)
+			.promise
+			.catch(() => {})
+
+		expect(onFailure).toHaveBeenCalledOnce()
+		expect(onValidation).not.toHaveBeenCalled()
+		expect(onFailure.mock.calls[0][0]).toMatchObject({
+			status: 422,
+			isValidation: false,
+			message: 'The given data was invalid.'
+		})
+		expect(form.errors.any()).toBe(false)
+	})
+
+	it('still routes a bag to onValidation when one of its fields has a message', async () => {
+		const { client } = createClient(async () => {
+			throw httpError(422, {
+				errors: {
+					email: [],
+					name: [ 'The name is required.' ]
+				}
+			})
+		})
+		const form = useForm({
+			email: 'ada@example.com',
+			name: ''
+		}, { client })
+		const onValidation = vi.fn()
+		const onFailure = vi.fn()
+
+		await form.post('/users')
+			.onValidation(onValidation)
+			.onFailure(onFailure)
+			.promise
+			.catch(() => {})
+
+		expect(onValidation).toHaveBeenCalledOnce()
+		expect(onFailure).not.toHaveBeenCalled()
+		expect(form.errors.name).toBe('The name is required.')
+		expect(form.errors.email).toBeUndefined()
+	})
+
 	it('still routes a populated bag to onValidation', async () => {
 		const { client } = createClient(async () => {
 			throw httpError(422, { errors: { email: [ 'The email is invalid.' ] } })

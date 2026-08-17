@@ -27,7 +27,7 @@ npm run build      # vite lib build + tsc declarations into dist/
 Run a single test file with `npx vitest run tests/Form/Form.test.ts`, or a single case with
 `npx vitest run -t 'part of the test name'`.
 
-`npm run lint` exits clean but prints 33 `no-explicit-any` **warnings**. That is deliberate:
+`npm run lint` exits clean but prints 29 `no-explicit-any` **warnings**. That is deliberate:
 they are tracked debt owned by the response-typing and `FormError` items in
 `documentation/todo.md`, and the count is meant to fall as those land. Do not silence them
 per-line.
@@ -73,7 +73,7 @@ Already rejected: a transport adapter interface, a bundled fetch/XHR client, a p
 
 ## Architecture — the form module
 
-Two files behind `src/form/index.ts`, ~570 lines. This is all `src/` holds today.
+Two files behind `src/form/index.ts`, ~580 lines. This is all `src/` holds today.
 
 **`src/form/Form.ts`**
 
@@ -96,8 +96,9 @@ Two files behind `src/form/index.ts`, ~570 lines. This is all `src/` holds today
   a handler opens a dialog.
 - `FormError.from()` normalises every rejection: `status` and `data` are always present (a request
   that never reached the server carries status 0 and an empty body). `isValidation` is a 422
-  carrying a *non-empty bag* of field errors — an endpoint that calls `abort(422, 'message')`,
-  or sends `errors: {}`, has nothing to mark against an input and routes to `onFailure` instead.
+  that *left a message on a field* — an endpoint that calls `abort(422, 'message')`, or sends
+  `errors: {}`, or sends `errors: { email: [] }`, has nothing to mark against an input and
+  routes to `onFailure` instead. See the `Errors.ts` note below for which half decides that.
 - `FormRequest` is the outcome router. Handlers are named after the outcome they answer to, so
   none of them need to test what they were given. It attaches its own `.then` in the constructor,
   so a failure never escapes as an unhandled rejection. A flush triggered by a handler attached
@@ -106,10 +107,14 @@ Two files behind `src/form/index.ts`, ~570 lines. This is all `src/` holds today
 
 **`src/form/Errors.ts`**
 
-`Errors` stores each field's *first* message twice — as an own property (so `form.errors.email`
-works in templates and `ErrorsFor<T>` types it) and in a private `store` (so `any()`/`all()` can
-enumerate). The two are synced only inside `record()`/`clear()`; collapsing them to one
-representation is a listed API change.
+`Errors` stores each field's *first* message as an own property, and nowhere else — so
+`form.errors.email` reads in a template, `ErrorsFor<T>` types it, and `any()`/`all()` enumerate
+the same properties rather than a parallel copy. A private `store` alongside them used to be a
+second answer to "is this field at fault", desynced by any write that skipped `record()`.
+`FormError.from` still decides `isValidation` from the *shape* of the bag, but `submit()` has
+the last word: it records first, then sets `isValidation` from `errors.any()`, so a 422 whose
+fields all carry empty arrays routes to `onFailure` with the response message instead of failing
+in silence.
 
 ## Conventions
 
