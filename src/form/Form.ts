@@ -393,7 +393,7 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 		return this._processing
 	}
 
-	get is_dirty(): boolean {
+	get isDirty(): boolean {
 		return !deepEqual(this.initialData, this.data())
 	}
 

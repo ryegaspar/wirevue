@@ -56,7 +56,7 @@ sit on the same object and `v-model="form.email"` works directly.
 <input v-model="form.email">
 <small v-if="form.errors.email">{{ form.errors.email }}</small>
 
-<button :disabled="form.processing || !form.is_dirty">Save</button>
+<button :disabled="form.processing || !form.isDirty">Save</button>
 ```
 
 ### Submitting
@@ -138,7 +138,7 @@ field, or names fields with no message, is a failure carrying the response's own
 ### Dirtiness
 
 ```js
-form.is_dirty            // does anything differ from the baseline
+form.isDirty             // does anything differ from the baseline
 form.reset()             // back to the values the form was built with
 form.setInitialData({ name: 'Ada' })
 ```
@@ -147,14 +147,14 @@ The baseline is what the form was constructed with, re-taken after every success
 comparison is structural and handles `Date`s, nested objects and arrays, and values that refer
 back to themselves.
 
-`is_dirty` is a getter, so it re-evaluates whenever a field changes — as long as something
+`isDirty` is a getter, so it re-evaluates whenever a field changes — as long as something
 writes to the field. A component that only writes its model on blur will leave the form clean
 while the user is still typing, which is a property of that component rather than of the form.
 
 ### A field cannot be named after the API
 
 Fields share the object with the methods, so a field named `data`, `errors`, `processing`,
-`submit`, `reset`, `get`, `post`, `put`, `patch`, `delete` or `is_dirty` shadows the member of
+`submit`, `reset`, `get`, `post`, `put`, `patch`, `delete` or `isDirty` shadows the member of
 the same name. Only keys present at construction are ever submitted, so add every field up
 front, even the empty ones.
 

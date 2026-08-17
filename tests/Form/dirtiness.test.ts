@@ -9,7 +9,7 @@ import useForm from '../../src/form'
 
 /**
  * Dirtiness is a deep comparison between the baseline and the live fields, and it is read on
- * every re-render through `is_dirty`. Anything the comparison gets wrong is therefore not a
+ * every re-render through `isDirty`. Anything the comparison gets wrong is therefore not a
  * once-per-submit problem: it is wrong continuously, either pinning a button that should be
  * live or leaving one enabled over changes nobody can save.
  */
@@ -28,7 +28,7 @@ describe('a field that points back at itself', () => {
 		const { client } = createClient()
 		const form = useForm({ node: circular() }, { client })
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 	})
 
 	it('still notices a change beside the cycle', () => {
@@ -37,7 +37,7 @@ describe('a field that points back at itself', () => {
 
 		form.node.name = 'renamed'
 
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 
 	it('survives a cycle that closes through two objects', () => {
@@ -50,7 +50,7 @@ describe('a field that points back at itself', () => {
 
 		const form = useForm({ left }, { client })
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 	})
 })
 
@@ -59,14 +59,14 @@ describe('a NaN field', () => {
 		const { client } = createClient()
 		const form = useForm({ score: NaN }, { client })
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 	})
 
 	it('is not dirty when nested inside an object field', () => {
 		const { client } = createClient()
 		const form = useForm({ bounds: { min: NaN } }, { client })
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 	})
 
 	it('reads as dirty once it holds a number', () => {
@@ -75,7 +75,7 @@ describe('a NaN field', () => {
 
 		form.score = 0
 
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 })
 
@@ -86,7 +86,7 @@ describe('an array against an object', () => {
 
 		form.tags = { 0: 'a' } as unknown as string[]
 
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 
 	it('does not mistake an array for the object it replaced', () => {
@@ -95,7 +95,7 @@ describe('an array against an object', () => {
 
 		form.tags = [ 'a' ] as unknown as { 0: string }
 
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 
 	it('still compares two arrays by their contents', () => {
@@ -109,17 +109,17 @@ describe('an array against an object', () => {
 		form.tags = [
 			'a', 'b'
 		]
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 
 		form.tags = [
 			'b', 'a'
 		]
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 })
 
 /**
- * `is_dirty` is a plain getter, so it is only as live as the dependencies the comparison
+ * `isDirty` is a plain getter, so it is only as live as the dependencies the comparison
  * happens to read. A watcher on it has to re-run on the write itself — not on the next
  * unrelated render — or a button bound to it stays wrong until something else disturbs the
  * component. When dirtiness appears to lag behind an input, this is the half to rule out
@@ -136,7 +136,7 @@ describe('dirtiness tracks the write, not the render', () => {
 		const seen: boolean[] = []
 
 		effect(() => {
-			seen.push(form.is_dirty)
+			seen.push(form.isDirty)
 		})
 
 		for (const value of [
@@ -159,7 +159,7 @@ describe('dirtiness tracks the write, not the render', () => {
 		const seen: boolean[] = []
 
 		effect(() => {
-			seen.push(form.is_dirty)
+			seen.push(form.isDirty)
 		})
 
 		form.profile.name = 'a'
@@ -178,7 +178,7 @@ describe('dirtiness tracks the write, not the render', () => {
 		const seen: boolean[] = []
 
 		effect(() => {
-			seen.push(form.is_dirty)
+			seen.push(form.isDirty)
 		})
 
 		form.name = 'Grace'

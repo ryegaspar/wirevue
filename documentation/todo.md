@@ -18,26 +18,30 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (68 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+turned up. `npm test` (73 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
 29 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
 declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
 repo. See Packaging for what was verified rather than assumed.
 
-**The breaking API changes are nearly done.** The `Errors` dual-storage collapse has landed and
-took the empty-field-bag edge with it; so has `inert()`, which settled the duplicate-submit rule
-with it. Neither swept a call site — the collapse kept the representation the app already used,
-and the drop rule is unchanged in when it fires, only in what the handle then does.
+**The breaking API changes are done.** The `Errors` dual-storage collapse (which took the
+empty-field-bag edge with it), `inert()` (which settled the duplicate-submit rule with it), and
+the `is_dirty` → `isDirty` rename have all landed. `get`/`delete` moving to `params` was breaking
+on paper only — the app never called either. So the API is frozen as far as the migration is
+concerned, and everything still open below is additive.
 
-**One left, and it is what the migration is waiting on: the `is_dirty` rename**, 15 call sites.
-The `console.error` hook is small and can ride along with it.
+**Next: the migration itself.** Two steps, in this order:
 
-Worth doing before or alongside it, now that the build exists: add the package to the consuming
-app as a `file:` dependency *alongside* its existing helper and import it in one throwaway spot.
-Move no call sites. The linked-consumer check already covers resolution, types and the ESM
-build, so what this adds is the app's own bundler and TypeScript config — which is where a
-remaining `exports`-map problem would surface, and better there than mid-sweep.
+1. Add the package to the app as a `file:` dependency *alongside* its existing helper and import
+   it in one throwaway spot. Move no call sites. The linked-consumer check already covers
+   resolution, types and the ESM build, so what this adds is the app's own bundler and
+   TypeScript config — which is where a remaining `exports`-map problem would surface, and much
+   better there than mid-sweep.
+2. Sweep the call sites and delete `resources/js/Helpers/Form.ts`. The only rename to apply is
+   `is_dirty` → `isDirty`, 15 sites.
+
+The `console.error` hook is small and additive; it can land any time.
 
 ## Package scope
 
@@ -235,11 +239,15 @@ Painful to change once published.
       pass `cause` via `super(message, { cause })` instead of assigning a same-named
       property, and add `Object.setPrototypeOf(this, FormError.prototype)` so `instanceof`
       survives consumers compiling to an ES5 target.
-- [ ] **Reserved-name collisions.** `useForm` returns `Form<T> & T` (`src/Form.ts:328`), so a
-      field named `data`, `get`, `post`, `delete`, `submit`, `reset`, `errors`, `processing`,
-      or `isDirty` silently shadows the API with no type error. `errors` has the same problem
-      against `clear`, `record`, `get`, `any`, `all`, `store`. No collisions exist in the
-      escort app today. Throw in dev on collision, and document the reserved list.
+- [ ] **Reserved-name collisions.** `useForm` returns `Form<T> & T`, so a field named `data`,
+      `get`, `post`, `put`, `patch`, `delete`, `submit`, `reset`, `errors`, `processing`, or
+      `isDirty` silently shadows the API with no type error. `errors` has the same problem
+      against `clear`, `record`, `get`, `any` and `all` — `store` came off that list with the
+      dual-storage collapse. No collisions exist in the escort app today. Throw in dev on
+      collision, and document the reserved list.
+      The list is longer than the README's: `defaultData`, `initialData`, `setInitialData` and
+      `setCurrentDataAsInitial` are members too and are missing from it. Derive the list from the
+      class rather than restating it by hand, or it drifts again the next time a member lands.
 - [x] **Collapse `Errors`' dual storage** — `src/form/Errors.ts`. **Own properties won**, and
       the private `store` is gone: they are the representation a template reads and the one
       `ErrorsFor<T>` types, so the store was the copy that could be dropped without changing a
@@ -255,9 +263,21 @@ Painful to change once published.
 - [ ] **Nested error keys.** Laravel sends `items.0.name`. It is stored under that literal
       key so bracket access works, but `ErrorsFor<T>` does not model it and there is no typed
       accessor. Decide the shape before the API is frozen.
-- [ ] **Rename `is_dirty` to `isDirty`** — the only snake_case member. 15 call sites in the
-      escort app. It is also an uncached getter running a full deep compare over reactive
-      proxies on every re-render; consider memoizing.
+- [x] **Rename `is_dirty` to `isDirty`.** It was the only snake_case member. A clean break with
+      no alias: one consumer, one sweep, and an alias would outlive the migration it was for.
+      15 call sites in the escort app, 28 here. `is_dirty` is now an ordinary field name and
+      `isDirty` a reserved one, which the reserved-name list below and the README both state.
+- [ ] **Memoize `isDirty`.** An uncached getter running a full deep compare over reactive
+      proxies, on every re-render of every component that reads it.
+      **The obvious fix does not work.** `useForm` returns `reactive(new Form(...))`, so a
+      `computed` created in the constructor closes over the *raw* instance. Reading a raw field
+      registers no dependency, so it would cache on first read and never invalidate — dirtiness
+      would freeze silently, which is worse than being slow. The computed has to be created
+      against the proxy, which means assembling it in `useForm` after `reactive()` rather than
+      in the constructor, and `Form` on its own — `new Form(...)`, unwrapped — has to keep
+      working. Pin the existing behaviour first: three tests in `tests/Form/dirtiness.test.ts`
+      already assert a watcher re-runs on the write itself, and they are what would catch a
+      frozen cache.
 - [ ] **Replace the bare `console.error`.** Two call sites now: an unwatched failure in
       `settle()`, and a handler that threw, in `run()`. Library code should not log
       unconditionally; gate both behind a dev check or a configurable hook. A hook is the better
@@ -332,7 +352,7 @@ Painful to change once published.
       files. The clone, aliasing and stranded-`processing` ones are 11 tests in
       `tests/Form/snapshots.test.ts`; `deepEqual` is 12 in `tests/Form/dirtiness.test.ts` (6 of
       them failing first: two stack overflows, two `NaN`, two array-against-object; the last
-      three pin that a watcher on `is_dirty` re-runs on the write itself, which is what rules
+      three pin that a watcher on `isDirty` re-runs on the write itself, which is what rules
       the package out when dirtiness looks like it is lagging an input). Each was verified to
       fail against the old behaviour before the fix went in. **Keep the habit** — it has caught
       two tests that would have passed for the wrong reason. The aliasing and `Date` bugs needed
@@ -343,7 +363,7 @@ Painful to change once published.
       your interceptors apply* — with the corollary that the package never writes to
       `axios.defaults`. Then the API: submitting, the four outcome handlers as a table, options,
       errors, dirtiness. Two caveats a reader would otherwise hit as bugs: the reserved names a
-      field cannot use, and that `is_dirty` can only be as live as whatever writes to the field.
+      field cannot use, and that `isDirty` can only be as live as whatever writes to the field.
 - [x] Package name: **`wirevue`**, settled. `private: true` stays for now — it blocks only
       `npm publish`, not a `file:` or workspace install, so local consumption is available
       throughout. Drop it when there is a build worth publishing.
@@ -351,10 +371,10 @@ Painful to change once published.
 ## Relationship to the escort app
 
 **Decided: the app switches to consuming the package.** Its `resources/js/Helpers/Form.ts` goes
-away once the breaking items have landed — the `is_dirty` rename and `get`/`delete` moving to
-`params`, both of which are all that is left. The `Errors` storage collapse and the `inert()`
-change were on this list and have landed; neither sweeps a call site. Everything else is
-additive and can follow at any time.
+away, and every breaking change it was waiting on has landed. **The whole sweep is one rename:**
+`is_dirty` → `isDirty`, 15 sites. `get`/`delete` moving to `params` touches nothing, the `Errors`
+storage collapse kept the representation the call sites already used, and the `inert()` change
+alters only what a dropped submit's handle does, not when one is dropped.
 
 Worth knowing before the sweep: the app's `onFailure` handlers overwhelmingly emit a message and
 close their modal, and its nine `onFinally` handlers are captcha-token resets and password
@@ -373,7 +393,7 @@ routes typing through `updateValue` → `handleOnInput`, which emits an `input` 
 else; `update:modelValue` is emitted from `writeValue`, reached only from blur, Tab/Enter,
 Home/End, the clear button and the spinners
 (`primevue/inputnumber/index.mjs`, `@primevue/core/baseeditableholder`). So `v-model` on one of
-these leaves the field — and therefore `is_dirty`, and therefore a Save button bound to it —
+these leaves the field — and therefore `isDirty`, and therefore a Save button bound to it —
 stale until focus leaves. `InputText` and `Textarea` both write on every keystroke, so only the
 16 `<InputNumber>` call sites are affected. Ten of those sit behind a dirtiness-gated button:
 `TransferModal`, `SettleBookingModal`, `TransactionModal`, `UpdateBookingStatusModal` (one

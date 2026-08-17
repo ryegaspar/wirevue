@@ -26,12 +26,12 @@ describe('field copies are independent', () => {
 		const form = useForm({ tags: [ 'a' ] }, { client })
 
 		form.tags.push('b')
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 
 		form.reset()
 
 		expect(form.tags).toEqual([ 'a' ])
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 	})
 
 	it('still tracks dirtiness after a reset', () => {
@@ -42,7 +42,7 @@ describe('field copies are independent', () => {
 		form.reset()
 		form.tags.push('c')
 
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 
 	it('keeps the defaults intact across repeated reset cycles', () => {
@@ -61,11 +61,11 @@ describe('field copies are independent', () => {
 		const { client } = createClient()
 		const form = useForm({ profile: { name: 'Ada' } }, { client })
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 
 		form.profile.name = 'Grace'
 
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 })
 
@@ -74,7 +74,7 @@ describe('values a JSON round trip cannot carry', () => {
 		const { client } = createClient()
 		const form = useForm({ startsAt: new Date('2026-01-01T00:00:00Z') }, { client })
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 	})
 
 	it('keeps the baseline a real Date, not its string form', () => {
@@ -90,7 +90,7 @@ describe('values a JSON round trip cannot carry', () => {
 
 		form.startsAt = new Date('2026-06-01T00:00:00Z')
 
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 
 	it('settles a Date field back to clean after a successful submit', async () => {
@@ -100,7 +100,7 @@ describe('values a JSON round trip cannot carry', () => {
 		form.startsAt = new Date('2026-06-01T00:00:00Z')
 		await form.post('/bookings').promise
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 	})
 })
 

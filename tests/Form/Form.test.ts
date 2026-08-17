@@ -178,11 +178,11 @@ describe('dirtiness', () => {
 		const { client } = createClient()
 		const form = useForm({ name: 'Ada' }, { client })
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 
 		form.name = 'Grace'
 
-		expect(form.is_dirty).toBe(true)
+		expect(form.isDirty).toBe(true)
 	})
 
 	it('takes the submitted values as the new baseline after success', async () => {
@@ -192,7 +192,7 @@ describe('dirtiness', () => {
 		form.name = 'Grace'
 		await form.post('/users').promise
 
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 		expect(form.name).toBe('Grace')
 	})
 
@@ -204,6 +204,6 @@ describe('dirtiness', () => {
 		await form.post('/users', { resetAfterSuccess: true }).promise
 
 		expect(form.name).toBe('Ada')
-		expect(form.is_dirty).toBe(false)
+		expect(form.isDirty).toBe(false)
 	})
 })
