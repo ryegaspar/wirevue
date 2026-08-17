@@ -172,10 +172,26 @@ while the user is still typing, which is a property of that component rather tha
 
 ### A field cannot be named after the API
 
-Fields share the object with the methods, so a field named `data`, `errors`, `processing`,
-`submit`, `reset`, `get`, `post`, `put`, `patch`, `delete` or `isDirty` shadows the member of
-the same name. Only keys present at construction are ever submitted, so add every field up
-front, even the empty ones.
+Fields are set on the form itself — that is what lets `form.email` and `form.post(...)` be reads
+of one object — so a field named after a member would be that member. `useForm` throws on the
+collision rather than letting it through:
+
+```
+[Form] A field cannot be named after a member of the form or its errors: data. …
+```
+
+The names it refuses, which are every member of the form and of its error bag:
+
+`data`, `defaultData`, `initialData`, `rawData`, `errors`, `processing`, `isDirty`, `reset`,
+`setInitialData`, `setCurrentDataAsInitial`, `submit`, `get`, `post`, `put`, `patch`, `delete`,
+`record`, `clear`, `any`, `all`, `constructor`, and the internals `_client` and `_processing`.
+
+The error bag's names are in there because Laravel keys its messages by field name and the bag
+stores each message as a property under that key, so a field named `clear` would leave
+`form.errors` unable to clear itself.
+
+Only keys present at construction are ever submitted, so add every field up front, even the
+empty ones.
 
 ## Development
 

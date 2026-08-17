@@ -18,7 +18,7 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (81 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+turned up. `npm test` (91 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
 26 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
@@ -43,8 +43,8 @@ entry: it was built, and reverted for having no call site.
 
 **Next here**, none of it blocking, in rough order of cheapness:
 
-- Reserved-name collisions and nested error keys. Both are shape decisions, and shape decisions
-  get more expensive the longer anything else is built on top of them.
+- Nested error keys, the shape decision still open now the reserved names have landed. Shape
+  decisions get more expensive the longer anything else is built on top of them.
 - `isDirty` memoization, `FormData`, and the deferred surface. All larger, all additive.
 - Extracting `useDatatable`, which brings the optional-peer question in "Package scope" with it.
 
@@ -263,15 +263,32 @@ Painful to change once published.
       is invisible at runtime, and the `setPrototypeOf` fix answers a transform this suite does
       not perform. They pin the contract instead — `instanceof`, `name`, `cause`, and a request
       that never reached the server carrying no response.
-- [ ] **Reserved-name collisions.** `useForm` returns `Form<T> & T`, so a field named `data`,
-      `get`, `post`, `put`, `patch`, `delete`, `submit`, `reset`, `errors`, `processing`, or
-      `isDirty` silently shadows the API with no type error. `errors` has the same problem
-      against `clear`, `record`, `get`, `any` and `all` — `store` came off that list with the
-      dual-storage collapse. No collisions exist in the escort app today. Throw in dev on
-      collision, and document the reserved list.
-      The list is longer than the README's: `defaultData`, `initialData`, `setInitialData` and
-      `setCurrentDataAsInitial` are members too and are missing from it. Derive the list from the
-      class rather than restating it by hand, or it drifts again the next time a member lands.
+- [x] **Reserved-name collisions.** The constructor throws, naming every colliding field, before
+      it assigns anything — a collision breaks the construction itself, not just the member a
+      call site reaches for later: the loop that sets the fields walks `defaultData`, so a field
+      of that name replaces the object being iterated part way through iterating it.
+      **The list is derived, not written out.** `reservedNames()` reads every own and prototype
+      name off a `Form` and an `Errors` built with no fields, so a member added to either class
+      joins the list without anyone remembering to — which the README's old list, missing
+      `defaultData`, `initialData`, `setInitialData` and `setCurrentDataAsInitial`, is the case
+      for. The two fieldless probes are also why `assertUnreserved` returns on an empty bag
+      before asking for the list: that is what stops them arriving back in it while it is built.
+      `Errors`' members are reserved too — Laravel keys messages by field name and the bag stores
+      them as properties, so a field named `clear` would leave it unable to clear itself.
+      **Thrown always, not in dev only.** "Throw in dev" was the original wording, and there is
+      no dev to detect: `process.env.NODE_ENV` is replaced textually by whichever bundler
+      compiles the package and is absent entirely from an unbundled browser import — the same
+      finding that `documentation/form-deferred.md` records against the `console.error` hook.
+      Nothing is lost by throwing in production either, since there is no working form on the
+      other side of the collision.
+      Ten tests in `tests/Form/reserved-names.test.ts`, seven failing first (the three that pin
+      what is still *accepted* — `is_dirty`, near-misses, an empty form — passed before). One of
+      them is the drift guard: it derives the member list independently and asserts every name
+      on it is refused, so restating the list by hand fails the suite.
+      **Not typed, deliberately.** The collision is still not a compile error. A mapped
+      constraint on `useForm`'s parameter could make it one, but it risks `T`'s inference at 55
+      call sites to catch what construction now catches on the first render. Worth revisiting
+      only if a collision survives to runtime in practice.
 - [x] **Collapse `Errors`' dual storage** — `src/form/Errors.ts`. **Own properties won**, and
       the private `store` is gone: they are the representation a template reads and the one
       `ErrorsFor<T>` types, so the store was the copy that could be dropped without changing a

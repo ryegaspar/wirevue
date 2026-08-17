@@ -361,6 +361,79 @@ function deepEqual(obj1: any, obj2: any, seen: Map<object, object> = new Map()):
 }
 
 /**
+ * Every name a class defines, its prototype chain included and `Object.prototype` excluded.
+ * Own properties are in there too, which is the reason this takes an instance: `defaultData`,
+ * `errors` and the rest are assigned in the constructor and appear nowhere on the prototype.
+ */
+function declaredNames(target: object): string[] {
+	const names: string[] = []
+
+	for (
+		let source: object | null = target;
+		source && source !== Object.prototype;
+		source = Object.getPrototypeOf(source)
+	) {
+		names.push(...Object.getOwnPropertyNames(source))
+	}
+
+	return names
+}
+
+let reserved: Set<string> | null = null
+
+/**
+ * The names a field cannot take, derived from the classes themselves rather than written out.
+ * A list kept by hand stops matching the class the first time a member is added to either of
+ * them, and the collisions it stops covering go back to being silent.
+ *
+ * Built once from a pair of empty probes, which is affordable precisely because it is once: an
+ * instance is the only place the constructor-assigned properties can be read from.
+ */
+function reservedNames(): Set<string> {
+	if (!reserved) {
+		reserved = new Set([
+			...declaredNames(new Form({})),
+			...declaredNames(new Errors())
+		])
+	}
+
+	return reserved
+}
+
+/**
+ * A form's fields are set on the form itself, which is what lets `form.email` and
+ * `form.post(...)` be reads of one object — and what makes a field named after a member replace
+ * that member. `form.data` stops being callable, `form.errors` stops being the error bag, and a
+ * field named `defaultData` is overwritten part way through the loop that walks it. The error
+ * bag is exposed the same way, keyed by field name, so its members are reserved as well.
+ *
+ * Thrown rather than reported, and thrown everywhere rather than in development alone. There is
+ * no working form on the other side of this, and no build-time flag to read either: a bundler
+ * replaces `process.env.NODE_ENV` textually, so it would resolve differently for every consumer
+ * that compiles this package and not at all for one that imports it unbundled.
+ */
+function assertUnreserved(fields: string[]): void {
+	// An empty bag has nothing to check. Returning before the list is asked for is also what
+	// stops the fieldless probes that build it from arriving back here while it is being built.
+	if (fields.length === 0) {
+		return
+	}
+
+	const taken = reservedNames()
+	const collisions = fields.filter(field => taken.has(field))
+
+	if (collisions.length === 0) {
+		return
+	}
+
+	throw new Error(
+		`[Form] A field cannot be named after a member of the form or its errors: `
+		+ `${collisions.join(', ')}. Fields are set on the form itself, so the field and the `
+		+ `member would be one property and the member would be gone. Rename the field.`
+	)
+}
+
+/**
  * A copy of a value with nothing left pointing back at the original, so later edits to a field
  * cannot reach a snapshot taken from it.
  *
@@ -394,6 +467,10 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	private _client: AxiosInstance
 
 	constructor(data: T, options: FormOptions = {}) {
+		// Ahead of every assignment below, because a collision breaks the construction itself
+		// rather than only what a call site reaches for afterwards.
+		assertUnreserved(Object.keys(data))
+
 		this._client = options.client ?? axios
 
 		// Three independent copies. The caller keeps whatever they passed, and a caller that
