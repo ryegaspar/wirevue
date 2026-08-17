@@ -18,7 +18,7 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (91 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+turned up. `npm test` (103 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
 26 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
@@ -41,10 +41,10 @@ down for now lives there with the condition that would bring it back, so it does
 to be filled the next time someone works through this file. The `console.error` hook is the first
 entry: it was built, and reverted for having no call site.
 
-**Next here**, none of it blocking, in rough order of cheapness:
+**Next here.** Both shape decisions have landed — reserved names and nested error keys — so
+nothing left below is one. What remains, none of it blocking, in rough order of cheapness:
 
-- Nested error keys, the shape decision still open now the reserved names have landed. Shape
-  decisions get more expensive the longer anything else is built on top of them.
+- The Laravel headers per request, which is a few lines and settled in its own item.
 - `isDirty` memoization, `FormData`, and the deferred surface. All larger, all additive.
 - Extracting `useDatatable`, which brings the optional-peer question in "Package scope" with it.
 
@@ -301,9 +301,34 @@ Painful to change once published.
       keys where it used to read a property, and a key being *added* is a different
       notification, so an `effect` on it must still re-run on `record()` and `clear()`. Verified
       it fails against an untracked enumeration rather than assumed.
-- [ ] **Nested error keys.** Laravel sends `items.0.name`. It is stored under that literal
-      key so bracket access works, but `ErrorsFor<T>` does not model it and there is no typed
-      accessor. Decide the shape before the API is frozen.
+- [x] **Nested error keys.** **Settled: storage stays flat, under the key the server sent.**
+      Nesting it into `errors.items[0].name` would undo the dual-storage collapse — `clear()`,
+      `any()` and `all()` all walk own keys, so a nested structure is a second one to keep in
+      step — and it would invent a shape for a payload Laravel already sends flat. Nothing about
+      the storage changed here, which three of the tests pin: a dotted key already recorded,
+      counted, listed, cleared and routed to `onValidation` correctly.
+      **`ErrorsFor<T>` now types the dotted half by shape** — an optional `${string}.${string}`
+      index signature alongside the declared fields — so `form.errors['photos.0']` and
+      ``form.errors[`photos.${i}`]`` both read while `form.errors.emial` stays an error: a
+      misspelt flat field has no dot to excuse it. Deriving the exact paths from `T` instead was
+      rejected: the index is a runtime value, so a listed path pins nothing the compiler can
+      check, and a field typed `any` — which `Record<string, any>` permits — has no paths to
+      derive at all, at real cost in compile time.
+      **`first(field)` is the new surface**, and the only behaviour added: the message for a
+      field or for anything beneath it, matching on `field` or `field.`. It replaces
+      `Object.keys(errors).find(k => k.startsWith('photos'))`, hand-rolled at three call sites in
+      the app, two of which already call `record()` — and it fixes what that idiom gets wrong,
+      since a bare prefix test has `photos` answer for `photos_url`. Named after Laravel's
+      `$errors->first()`, which is the same question in the same words.
+      Twelve tests in `tests/Form/nested-keys.test.ts`, six failing first, plus three typing ones
+      checked by `npm run typecheck` rather than the test run.
+      `first` became a reserved field name the moment it landed, with no edit: the reserved list
+      is derived from the class, which is the case for deriving it.
+      **What the app actually needed, established rather than assumed.** Its only nested keys are
+      `photos.*` (uploads) and `ids.*` (bulk actions); there is no array-of-objects validation
+      anywhere in it, so `items.0.name` is a shape to be typed rather than a case to be served.
+      All three `startsWith` sites are photo uploads that bypass the form entirely, on raw axios
+      and `FormData` — so they come back through this only when the `FormData` item lands.
 - [x] **Rename `is_dirty` to `isDirty`.** It was the only snake_case member. A clean break with
       no alias: one consumer, one sweep, and an alias would outlive the migration it was for.
       15 call sites in the escort app, 28 here. `is_dirty` is now an ordinary field name and

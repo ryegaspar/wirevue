@@ -138,10 +138,12 @@ variable leaves the default in place.
 ### Errors
 
 ```js
-form.errors.email        // first message for the field, or undefined
-form.errors.any()        // is anything recorded
-form.errors.all()        // every recorded message, keyed by field
-form.errors.clear()      // discard them
+form.errors.email          // first message for the field, or undefined
+form.errors.get('email')   // the same, for a key a property cannot reach
+form.errors.first('photos')// the message for the field or for anything beneath it
+form.errors.any()          // is anything recorded
+form.errors.all()          // every recorded message, keyed by field
+form.errors.clear()        // discard them
 ```
 
 Laravel's 422 field errors are recorded against the fields that produced them. Each submit
@@ -153,6 +155,28 @@ exactly like a recorded one, and is cleared by the same `clear()`.
 
 A 422 only reaches `onValidation` if it left a message on at least one field. One that names no
 field, or names fields with no message, is a failure carrying the response's own message.
+
+#### Messages about a value inside an array
+
+Laravel names a message after the value that failed, so a rule on an array arrives under a dotted
+key — `photos.2`, or `items.0.name` — and that is the key it is stored under. Read one directly
+when the index is in hand, which is what a `v-for` has:
+
+```vue
+<small>{{ form.errors[`photos.${i}`] }}</small>
+```
+
+When it is not — the server decides which entry failed — ask the field for it. `first()` answers
+with the message for the field itself or for anything beneath it, and takes the dot into account,
+so `photos` never answers for `photos_url`:
+
+```js
+form.errors.first('photos')   // 'photos', 'photos.0', 'photos.2.size', …
+```
+
+Dotted keys are typed by their shape rather than listed, since the index only exists at runtime.
+A field you declared is still spell-checked: `form.errors.emial` is a compile error, `photos.0` is
+not.
 
 ### Dirtiness
 
@@ -184,7 +208,8 @@ The names it refuses, which are every member of the form and of its error bag:
 
 `data`, `defaultData`, `initialData`, `rawData`, `errors`, `processing`, `isDirty`, `reset`,
 `setInitialData`, `setCurrentDataAsInitial`, `submit`, `get`, `post`, `put`, `patch`, `delete`,
-`record`, `clear`, `any`, `all`, `constructor`, and the internals `_client` and `_processing`.
+`record`, `clear`, `first`, `any`, `all`, `constructor`, and the internals `_client` and
+`_processing`.
 
 The error bag's names are in there because Laravel keys its messages by field name and the bag
 stores each message as a property under that key, so a field named `clear` would leave
