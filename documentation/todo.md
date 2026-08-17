@@ -18,8 +18,8 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (77 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
-28 `no-explicit-any` warnings deliberately; see the ESLint item.
+turned up. `npm test` (81 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+26 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
 declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
@@ -244,11 +244,20 @@ Painful to change once published.
       `data()` key, so it never rides along in a payload, and it needs no `markRaw` — an axios
       instance is callable and Vue's reactive conversion skips functions. The test suite injects
       through it rather than mocking the `axios` module.
-- [ ] **`FormError` types.** `data` and `response` are `any` but `response` is literally an
-      `AxiosResponse`, so axios types leak through an untyped surface. Type them properly,
-      pass `cause` via `super(message, { cause })` instead of assigning a same-named
-      property, and add `Object.setPrototypeOf(this, FormError.prototype)` so `instanceof`
-      survives consumers compiling to an ES5 target.
+- [x] **`FormError` types.** `response` is now `AxiosResponse | undefined`, `from()` takes
+      `unknown` with the shape asserted once instead of an `any` parameter, `cause` goes through
+      `super(message, { cause })` rather than a shadowing property, and
+      `Object.setPrototypeOf(this, FormError.prototype)` keeps `instanceof` working for a
+      consumer who downlevels the package to ES5.
+      **`data` stays `any`, deliberately**, and is now documented as such rather than left
+      looking unfinished. Only the call site knows what its endpoints return; anything narrower
+      — an index-signature body type included — turns `error.data.message` into a compile error
+      at 16 call sites, and breaks the one that passes the whole body to a function expecting a
+      named shape.
+      Four tests in `tests/Form/FormError.test.ts`. **No failing-first test here:** the typing
+      is invisible at runtime, and the `setPrototypeOf` fix answers a transform this suite does
+      not perform. They pin the contract instead — `instanceof`, `name`, `cause`, and a request
+      that never reached the server carrying no response.
 - [ ] **Reserved-name collisions.** `useForm` returns `Form<T> & T`, so a field named `data`,
       `get`, `post`, `put`, `patch`, `delete`, `submit`, `reset`, `errors`, `processing`, or
       `isDirty` silently shadows the API with no type error. `errors` has the same problem
@@ -350,12 +359,21 @@ Painful to change once published.
       thing in both repos. Dropped as app-only: `eslint-plugin-vue`, `better-tailwindcss`, the
       generated-file ignores, most browser globals. Two deliberate additions, both flagged in
       `eslint.config.js`:
-      - `@typescript-eslint/no-explicit-any` as a **warning** (28, from 33: the `Errors` collapse
-        replaced its casts with one narrow internal type, and response typing collapsed eight
-        `any` generic defaults into the single `DefaultResponse` alias). The escort config does
-        not enable typescript-eslint's recommended set at all, so this never fires there. Kept
-        because the `FormError` item is what retires most of what is left. `DefaultResponse` is
-        not among them: it is a deliberate default, not debt.
+      - `@typescript-eslint/no-explicit-any` as a **warning**, 26, from 33. The escort config
+        does not enable typescript-eslint's recommended set at all, so this never fires there.
+        **The original framing — that the typing items would retire them — was wrong**, and
+        those items have now landed: they took 7 between them, and what is left is mostly not
+        debt. 22 are in `src/form/Form.ts` and 4 in the test client. Of the 22:
+        - **2 are deliberate and staying.** `DefaultResponse` and `FormError.data` — only a
+          call site knows what its own endpoints return.
+        - **5 are the field-bag constraint**, `Record<string, any>`. `unknown` does not
+          substitute: an `interface` without an index signature is not assignable to
+          `Record<string, unknown>`, so `useForm<SomeInterface>(...)` would stop compiling.
+        - **6 are the `(this as any)[field]` splicing**, which is what putting fields on the
+          instance costs. They go only if that design does.
+        - **8 are genuinely retireable** — `deepEqual`'s two parameters could be `unknown` with
+          narrowing, and the handler table's payload plumbing could be typed against the
+          outcome it belongs to. Worth its own item if the count is ever worth chasing.
       - `no-trailing-spaces` + `eol-last`. **Worth porting back:** the escort `.editorconfig`
         already asks for both, but no ESLint rule enforces them, so `object-curly-newline`'s
         fixer emits trailing spaces that the editor then silently strips — `eslint --fix` and

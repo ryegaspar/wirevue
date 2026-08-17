@@ -27,11 +27,12 @@ npm run build      # vite lib build + tsc declarations into dist/
 Run a single test file with `npx vitest run tests/Form/Form.test.ts`, or a single case with
 `npx vitest run -t 'part of the test name'`.
 
-`npm run lint` exits clean but prints 28 `no-explicit-any` **warnings**. That is deliberate:
-they are tracked debt owned by the `FormError` item in `documentation/todo.md`, and the count is
-meant to fall as it lands. Do not silence them per-line. One of them, `DefaultResponse` in
-`Form.ts`, is not debt and is not going anywhere — it is the deliberate default for an unnamed
-response body, stated once so it can be reconsidered once.
+`npm run lint` exits clean but prints 26 `no-explicit-any` **warnings**. Do not silence them
+per-line. Most are not debt and are not going anywhere: the deliberate defaults
+(`DefaultResponse`, `FormError.data` — only a call site knows what its endpoints return), the
+`Record<string, any>` field-bag constraint (`unknown` would reject an `interface` with no index
+signature), and the `(this as any)[field]` splicing that putting fields on the instance costs.
+`documentation/todo.md` breaks down which are which under the ESLint item.
 
 ## Repository state
 

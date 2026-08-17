@@ -75,18 +75,28 @@ export class FormError extends Error {
 	constructor(
 		message: string,
 		public status: number,
+		/**
+		 * The response body. Deliberately `any`, for the reason {@link DefaultResponse} is:
+		 * only the call site knows what its endpoints return, and `unknown` would turn every
+		 * `error.data.message` into a compile error rather than an invitation to type it.
+		 */
 		public data: any,
 		// Not readonly: a bag that passes for field errors here can still turn out to hold no
 		// message at all, and whoever records it downgrades the outcome to a plain failure.
 		public isValidation: boolean,
-		public response: any,
-		// Shadows the built-in `Error.cause` instead of populating it through
-		// `super(message, { cause })`. `override` states that is deliberate.
-		public override cause: unknown
+		/** Absent when the request never reached the server, which is also when `status` is 0. */
+		public response: AxiosResponse | undefined,
+		cause?: unknown
 	) {
-		super(message)
+		super(message, { cause })
 
 		this.name = 'FormError'
+
+		// Downlevelled to ES5, `extends Error` produces an object whose prototype is `Error`'s
+		// rather than this class's, and `instanceof FormError` is then false for every instance.
+		// Restoring the link by hand is the only fix that survives that transform, and it costs
+		// nothing where the transform never happens.
+		Object.setPrototypeOf(this, FormError.prototype)
 	}
 
 	/**
@@ -96,13 +106,17 @@ export class FormError extends Error {
 	 * nothing to mark against an input and would otherwise fail the submit in silence: no
 	 * field flagged, and the handler that would have shown the message never called.
 	 */
-	static from(e: any): FormError {
-		const response = e?.response
+	static from(e: unknown): FormError {
+		// A rejection can be anything a thrown value can be, so the shape is asserted once here
+		// rather than assumed at each read below.
+		const source = e as { response?: AxiosResponse; message?: string } | null | undefined
+
+		const response = source?.response
 		const status: number = response?.status ?? 0
 		const data = response?.data ?? {}
 
 		return new FormError(
-			data?.message ?? e?.message ?? 'The request failed.',
+			data?.message ?? source?.message ?? 'The request failed.',
 			status,
 			data,
 			status === 422 && isFieldErrors(data?.errors),
