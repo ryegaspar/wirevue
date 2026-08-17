@@ -91,6 +91,25 @@ reached the server carries status 0 and an empty body rather than nothing at all
 To drive a request by hand, `form.post('/users').promise` settles for every outcome, validation
 included.
 
+### Typing the response
+
+Name the response body on the verb and both `onSuccess` and `promise` carry it:
+
+```ts
+interface CreatedUser {
+	id: number
+	name: string
+}
+
+form.post<CreatedUser>('/users')
+	.onSuccess(user => close(user.id))   // user is CreatedUser
+
+const user = await form.put<CreatedUser>('/users/1').promise
+```
+
+The type argument is optional and defaults to `any`, so a call site that reaches into the
+payload without naming a type keeps working.
+
 ### Double submits
 
 A submit made while one is already in flight is **dropped**, not queued and not cancelled: no

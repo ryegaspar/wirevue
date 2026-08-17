@@ -27,17 +27,19 @@ npm run build      # vite lib build + tsc declarations into dist/
 Run a single test file with `npx vitest run tests/Form/Form.test.ts`, or a single case with
 `npx vitest run -t 'part of the test name'`.
 
-`npm run lint` exits clean but prints 29 `no-explicit-any` **warnings**. That is deliberate:
-they are tracked debt owned by the response-typing and `FormError` items in
-`documentation/todo.md`, and the count is meant to fall as those land. Do not silence them
-per-line.
+`npm run lint` exits clean but prints 28 `no-explicit-any` **warnings**. That is deliberate:
+they are tracked debt owned by the `FormError` item in `documentation/todo.md`, and the count is
+meant to fall as it lands. Do not silence them per-line. One of them, `DefaultResponse` in
+`Form.ts`, is not debt and is not going anywhere — it is the deliberate default for an unnamed
+response body, stated once so it can be reconsidered once.
 
 ## Repository state
 
-A git repository, tested, and packaged. The listed bugs are fixed and `npm run build` produces
-a consumable `dist/`; the breaking API changes are what remain before the app can migrate.
-`package.json` stays `private` — it blocks `npm publish`, not a `file:` or workspace install.
-`documentation/todo.md` tracks the rest.
+A git repository, tested, and packaged. The listed bugs are fixed, the breaking API changes have
+landed, and `npm run build` produces a consumable `dist/`. What remains is the migration itself —
+install into the consuming app, then sweep its call sites — plus additive work that does not
+block it. `package.json` stays `private` — it blocks `npm publish`, not a `file:` or workspace
+install. `documentation/todo.md` tracks the rest.
 
 **Modules are published as subpaths, and there is no root entry.** `wirevue/form` resolves to
 `src/form/index.ts`; `import ... from 'wirevue'` is meant to fail. A root barrel would re-export

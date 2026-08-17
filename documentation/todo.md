@@ -18,8 +18,8 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (73 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
-29 `no-explicit-any` warnings deliberately; see the ESLint item.
+turned up. `npm test` (77 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+28 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
 declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
@@ -218,8 +218,18 @@ Painful to change once published.
       equal to each other today (no own enumerable keys), so choosing a file never marks the
       form dirty, and comparing by reference instead would make any file field permanently
       dirty. See the `deepEqual` item.
-- [ ] **Response typing.** `submit()` returns a bare `FormRequest` (`FormRequest<any>`), so
-      `onSuccess(data => ...)` is `any` everywhere. Thread `R` through: `post<TResponse>(...)`.
+- [x] **Response typing.** `R` is threaded through `submit()` and all five verbs, so
+      `form.post<CreatedUser>('/users')` types both `onSuccess` and `promise`. **Additive, not
+      breaking:** the default is `any`, not `unknown`, because 55 `onSuccess` call sites in the
+      app reach into the payload without naming a type and `unknown` turns every one of them
+      into a compile error — that makes naming the type mandatory rather than available.
+      The default lives in one named alias, `DefaultResponse`, rather than being repeated at
+      each of the eight generic positions, so flipping it later is a one-line change.
+      `submit()` types `sent` on the result rather than passing a type argument to the call:
+      `action` is still a union there, so the callee is a union of signatures and TypeScript
+      will not take one. Four tests in `tests/Form/response-typing.test.ts`, verified failing
+      first — they fail at `npm run typecheck` rather than in the test run, which is the right
+      place for a typing change to be checked.
 - [ ] **Send the Laravel headers per request.** `Accept: application/json` and
       `X-Requested-With: XMLHttpRequest`. **Downgraded from blocker to robustness** — the claim
       previously made here, that a consumer without the app's `bootstrap.js` would get
@@ -340,10 +350,12 @@ Painful to change once published.
       thing in both repos. Dropped as app-only: `eslint-plugin-vue`, `better-tailwindcss`, the
       generated-file ignores, most browser globals. Two deliberate additions, both flagged in
       `eslint.config.js`:
-      - `@typescript-eslint/no-explicit-any` as a **warning** (29 of them, down from 33 when the
-        `Errors` collapse replaced its casts with one narrow internal type). The escort config
-        does not enable typescript-eslint's recommended set at all, so this never fires there.
-        Kept because the response-typing and `FormError` items below are what retire them.
+      - `@typescript-eslint/no-explicit-any` as a **warning** (28, from 33: the `Errors` collapse
+        replaced its casts with one narrow internal type, and response typing collapsed eight
+        `any` generic defaults into the single `DefaultResponse` alias). The escort config does
+        not enable typescript-eslint's recommended set at all, so this never fires there. Kept
+        because the `FormError` item is what retires most of what is left. `DefaultResponse` is
+        not among them: it is a deliberate default, not debt.
       - `no-trailing-spaces` + `eol-last`. **Worth porting back:** the escort `.editorconfig`
         already asks for both, but no ESLint rule enforces them, so `object-curly-newline`'s
         fixer emits trailing spaces that the editor then silently strips — `eslint --fix` and

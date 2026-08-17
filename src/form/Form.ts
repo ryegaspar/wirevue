@@ -8,6 +8,15 @@ import {
 
 type HttpAction = 'get' | 'post' | 'put' | 'patch' | 'delete'
 
+/**
+ * The response body a submit hands to `onSuccess` when the call site names no type for it.
+ *
+ * `any` rather than `unknown`, deliberately and in one place so it can be reconsidered in one
+ * place: `unknown` would be the safer default, but it turns every existing `onSuccess(data =>
+ * data.id)` into a compile error, which makes naming the type mandatory rather than available.
+ */
+type DefaultResponse = any
+
 interface SubmitOptions<T = any> {
 	resetAfterSuccess?: boolean;
 	dataOverrides?: Partial<T> | null
@@ -121,7 +130,7 @@ type OutcomeKind = 'success' | 'validation' | 'failure' | 'dropped'
  * no `onFailure` attached is reported to the console rather than lost. Reach for `promise`
  * only to drive the request by hand; it settles for every outcome, validation included.
  */
-export class FormRequest<R = any> {
+export class FormRequest<R = DefaultResponse> {
 	private outcome: { kind: OutcomeKind; payload: any } | null = null
 
 	private readonly handlers: Record<OutcomeKind | 'finally', Array<(payload?: any) => void>> = {
@@ -192,7 +201,7 @@ export class FormRequest<R = any> {
 	 * and the attempt is over. The promise rejects rather than staying pending, because a
 	 * promise that never settles strands whatever awaited it for the life of the page.
 	 */
-	static inert<R = any>(): FormRequest<R> {
+	static inert<R = DefaultResponse>(): FormRequest<R> {
 		const dropped = new FormError(
 			'A submit is already in flight.',
 			0,
@@ -455,10 +464,19 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	 * request in flight would not stop the handler already running on the server, so the two
 	 * would overlap and both complete, with only the second one's answer ever seen.
 	 * See {@link FormRequest.inert} for what the dropped submit's handle does.
+	 *
+	 * `R` is the response body, which is the one thing about a submit this class cannot know.
+	 * Name it — `form.post<CreatedUser>('/users')` — and `onSuccess` and `promise` both carry it.
+	 * It defaults to `any` rather than `unknown` so that a call site reaching into the payload
+	 * without naming a type keeps compiling.
 	 */
-	submit(action: HttpAction, route: string, options: SubmitOptions<T> = {}): FormRequest {
+	submit<R = DefaultResponse>(
+		action: HttpAction,
+		route: string,
+		options: SubmitOptions<T> = {}
+	): FormRequest<R> {
 		if (this._processing) {
-			return FormRequest.inert()
+			return FormRequest.inert<R>()
 		}
 
 		const config = {
@@ -489,12 +507,14 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 		// fields go under `params` for those two. Handed over bare they are read as
 		// configuration instead: nothing reaches the server, and a field named `url`,
 		// `baseURL`, `headers` or `timeout` quietly redirects or rewrites the request.
-		const sent = action === 'get' || action === 'delete'
+		// Typed on the result rather than as a type argument on the call: `action` is still a
+		// union here, so the callee is a union of signatures and TypeScript will not take one.
+		const sent: Promise<AxiosResponse<R>> = action === 'get' || action === 'delete'
 			? this._client[action](route, { params: submitData })
 			: this._client[action](route, submitData)
 
-		const request = sent
-			.then((response: AxiosResponse) => {
+		const request: Promise<R> = sent
+			.then((response: AxiosResponse<R>) => {
 				if (config.resetAfterSuccess) {
 					this.reset()
 				} else {
@@ -525,27 +545,27 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 				this._processing = false
 			})
 
-		return new FormRequest(request)
+		return new FormRequest<R>(request)
 	}
 
-	get(route: string, options: SubmitOptions<T> = {}) {
-		return this.submit('get', route, options)
+	get<R = DefaultResponse>(route: string, options: SubmitOptions<T> = {}) {
+		return this.submit<R>('get', route, options)
 	}
 
-	post(route: string, options: SubmitOptions<T> = {}) {
-		return this.submit('post', route, options)
+	post<R = DefaultResponse>(route: string, options: SubmitOptions<T> = {}) {
+		return this.submit<R>('post', route, options)
 	}
 
-	put(route: string, options: SubmitOptions<T> = {}) {
-		return this.submit('put', route, options)
+	put<R = DefaultResponse>(route: string, options: SubmitOptions<T> = {}) {
+		return this.submit<R>('put', route, options)
 	}
 
-	patch(route: string, options: SubmitOptions<T> = {}) {
-		return this.submit('patch', route, options)
+	patch<R = DefaultResponse>(route: string, options: SubmitOptions<T> = {}) {
+		return this.submit<R>('patch', route, options)
 	}
 
-	delete(route: string, options: SubmitOptions<T> = {}) {
-		return this.submit('delete', route, options)
+	delete<R = DefaultResponse>(route: string, options: SubmitOptions<T> = {}) {
+		return this.submit<R>('delete', route, options)
 	}
 }
 
