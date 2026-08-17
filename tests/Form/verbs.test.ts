@@ -22,11 +22,9 @@ describe('verbs that take a config rather than a body', () => {
 
 		await form.get('/users').promise
 
-		expect(calls[0].payload).toEqual({
-			params: {
-				search: 'ada',
-				page: 2
-			}
+		expect(calls[0].payload.params).toEqual({
+			search: 'ada',
+			page: 2
 		})
 	})
 
@@ -38,7 +36,7 @@ describe('verbs that take a config rather than a body', () => {
 
 		await form.delete('/users/7').promise
 
-		expect(calls[0].payload).toEqual({ params: { reason: 'duplicate' } })
+		expect(calls[0].payload.params).toEqual({ reason: 'duplicate' })
 	})
 
 	it('keeps a field named after a request option out of the config', async () => {
@@ -55,8 +53,11 @@ describe('verbs that take a config rather than a body', () => {
 		await form.get('/reports').promise
 
 		// Every field belongs under `params`. Anything else at the top level is an axios
-		// setting, and would redirect the request or rewrite its headers.
-		expect(Object.keys(calls[0].payload)).toEqual([ 'params' ])
+		// setting, and would redirect the request or rewrite its headers — so the config carries
+		// the two headers the package sends and nothing else.
+		expect(Object.keys(calls[0].payload).sort()).toEqual([
+			'headers', 'params'
+		])
 		expect(calls[0].route).toBe('/reports')
 	})
 
@@ -68,7 +69,7 @@ describe('verbs that take a config rather than a body', () => {
 
 		await form.get('/users', { dataOverrides: { search: 'grace' } }).promise
 
-		expect(calls[0].payload).toEqual({ params: { search: 'grace' } })
+		expect(calls[0].payload.params).toEqual({ search: 'grace' })
 	})
 
 	it('still sends a bare body on the verbs that take one', async () => {

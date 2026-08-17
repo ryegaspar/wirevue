@@ -31,6 +31,17 @@ registered in the application's bootstrap applies to form submits without being 
 This package never writes to `axios.defaults`. Anything a request needs goes in that request's
 own config, so nothing it does can change requests it did not make.
 
+Every submit carries two headers, in its own config rather than on the instance:
+
+```
+Accept: application/json
+X-Requested-With: XMLHttpRequest
+```
+
+They are what a Laravel back end reads to answer with a 422 body instead of a redirect, so a
+brand-new application needs no bootstrap of its own for validation errors to arrive. A request
+interceptor still has the last word if you want to change them.
+
 To send on a different instance — another `baseURL`, an isolated interceptor chain, or a double
 under test — pass one:
 

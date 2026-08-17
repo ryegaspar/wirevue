@@ -10,16 +10,16 @@ handle (`onSuccess` / `onValidation` / `onFailure` / `onFinally`).
 
 `src/form/Form.ts` and `src/form/Errors.ts` started as verbatim copies of the escort app's
 `resources/js/Helpers/`. **They have since diverged**, in path as well as content: the files
-moved under `src/form/` when the module layout settled, `Form.ts` is 520 lines against the app's
-329, and `Errors.ts` 61 against its 52 now the dual storage is gone. Line references below no
+moved under `src/form/` when the module layout settled, `Form.ts` is 690 lines against the app's
+329, and `Errors.ts` 91 against its 52 now the dual storage is gone. Line references below no
 longer point at either copy reliably — treat them as "roughly here, find the symbol". Prefer
 naming the symbol when writing new ones.
 
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (103 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
-26 `no-explicit-any` warnings deliberately; see the ESLint item.
+turned up. `npm test` (108 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+28 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
 declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
@@ -44,7 +44,6 @@ entry: it was built, and reverted for having no call site.
 **Next here.** Both shape decisions have landed — reserved names and nested error keys — so
 nothing left below is one. What remains, none of it blocking, in rough order of cheapness:
 
-- The Laravel headers per request, which is a few lines and settled in its own item.
 - `isDirty` memoization, `FormData`, and the deferred surface. All larger, all additive.
 - Extracting `useDatatable`, which brings the optional-peer question in "Package scope" with it.
 
@@ -235,15 +234,24 @@ Painful to change once published.
       will not take one. Four tests in `tests/Form/response-typing.test.ts`, verified failing
       first — they fail at `npm run typecheck` rather than in the test run, which is the right
       place for a typing change to be checked.
-- [ ] **Send the Laravel headers per request.** `Accept: application/json` and
-      `X-Requested-With: XMLHttpRequest`. **Downgraded from blocker to robustness** — the claim
-      previously made here, that a consumer without the app's `bootstrap.js` would get
-      redirects instead of 422 bodies, is wrong. axios already defaults `Accept` to
-      `application/json, text/plain, */*` (`axios/lib/defaults/index.js:167`), which is enough
-      for Laravel's `wantsJson()`, so validation failures come back as JSON for a brand-new
-      consumer with no setup at all. `bootstrap.js` contributes only `X-Requested-With`.
-      Still worth sending both explicitly: leaning on another library's default is fragile, and
-      one interceptor that rewrites `Accept` would break it silently and invisibly.
+- [x] **Send the Laravel headers per request.** Both go out with every submit, in the request
+      config and never on the client, so a form cannot change what the rest of the host
+      application sends. A fresh copy per request, so nothing downstream can edit one submit's
+      headers and have the next inherit the edit.
+      **It was robustness rather than a fix, and it stays that way** — axios already defaults
+      `Accept` to a list including `application/json`, which is enough for Laravel's
+      `wantsJson()`, so nothing was broken for a consumer with no setup. What it buys is that
+      the header is now stated where it can be read: leaning on another library's default is
+      what makes the failure quiet if an interceptor ever rewrites it.
+      Five tests in `tests/Form/headers.test.ts`, three failing first; the two that passed pin
+      what must not move — the body and params where they were, and the client's defaults
+      untouched.
+      **Four assertions in `tests/Form/verbs.test.ts` changed with it**, because `get` and
+      `delete` take the config where the fields go, so the object those tests compared whole now
+      carries `headers` too. Three moved to asserting `payload.params`; the leak guard now
+      expects exactly `headers` and `params` at the top level, which still proves no field
+      reached it. The test client records a third argument now, and has a `configOf()` helper
+      for the asymmetry between the verbs that take a body and the two that do not.
 - [x] **Optional `AxiosInstance` override.** Landed as `useForm(fields, { client })`, stored on
       a private `_client` defaulting to the default axios instance. It is deliberately not a
       `data()` key, so it never rides along in a payload, and it needs no `markRaw` — an axios
@@ -406,11 +414,12 @@ Painful to change once published.
       thing in both repos. Dropped as app-only: `eslint-plugin-vue`, `better-tailwindcss`, the
       generated-file ignores, most browser globals. Two deliberate additions, both flagged in
       `eslint.config.js`:
-      - `@typescript-eslint/no-explicit-any` as a **warning**, 26, from 33. The escort config
+      - `@typescript-eslint/no-explicit-any` as a **warning**, 28, from 33. The escort config
         does not enable typescript-eslint's recommended set at all, so this never fires there.
         **The original framing — that the typing items would retire them — was wrong**, and
         those items have now landed: they took 7 between them, and what is left is mostly not
-        debt. 22 are in `src/form/Form.ts` and 4 in the test client. Of the 22:
+        debt. 22 are in `src/form/Form.ts` and 6 in the test client, which took two more when
+        it started recording the request config. Of the 22:
         - **2 are deliberate and staying.** `DefaultResponse` and `FormError.data` — only a
           call site knows what its own endpoints return.
         - **5 are the field-bag constraint**, `Record<string, any>`. `unknown` does not

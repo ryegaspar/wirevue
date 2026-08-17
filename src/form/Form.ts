@@ -32,6 +32,25 @@ export interface FormOptions {
 	client?: AxiosInstance
 }
 
+/**
+ * What a Laravel back end reads to decide it is answering a script rather than a browser: with
+ * neither of these a failed validation can come back as a 302 to the previous page, leaving a
+ * submit that reports success with nothing recorded and nothing saved.
+ *
+ * `Accept` is already covered in practice — axios defaults it to a list that includes
+ * `application/json`, which is enough — but leaning on another library's default is what makes
+ * the failure quiet: one interceptor that rewrites the header turns every 422 into a redirect,
+ * with nothing in this package to point at. Stated per request, it is at least visible here.
+ *
+ * Sent in the request config and never written to the client, so a form cannot change what the
+ * rest of the host application sends. A fresh copy goes out with each request, so nothing
+ * downstream can edit one submit's headers and have the next inherit the edit.
+ */
+const laravelHeaders = {
+	Accept: 'application/json',
+	'X-Requested-With': 'XMLHttpRequest'
+}
+
 const submitDefaults: Required<SubmitOptions> = {
 	// The form keeps its values. Call sites here repopulate on open rather than on close,
 	// and clearing the fields while a dialog is still animating shut reads as a glitch.
@@ -601,8 +620,11 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 		// Typed on the result rather than as a type argument on the call: `action` is still a
 		// union here, so the callee is a union of signatures and TypeScript will not take one.
 		const sent: Promise<AxiosResponse<R>> = action === 'get' || action === 'delete'
-			? this._client[action](route, { params: submitData })
-			: this._client[action](route, submitData)
+			? this._client[action](route, {
+				params: submitData,
+				headers: { ...laravelHeaders }
+			})
+			: this._client[action](route, submitData, { headers: { ...laravelHeaders } })
 
 		const request: Promise<R> = sent
 			.then((response: AxiosResponse<R>) => {
