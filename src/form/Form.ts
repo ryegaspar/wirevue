@@ -5,6 +5,7 @@ import axios, {
 import {
 	reactive, toRaw
 } from 'vue'
+import { report } from './reporting'
 
 type HttpAction = 'get' | 'post' | 'put' | 'patch' | 'delete'
 
@@ -251,7 +252,11 @@ export class FormRequest<R = DefaultResponse> {
 
 		// Nothing registered for this outcome means nothing is watching a failure.
 		if (kind === 'failure' && this.handlers.failure.length === 0) {
-			console.error('[Form] submit failed with no onFailure handler attached', payload)
+			report(
+				'unwatched-failure',
+				'[Form] submit failed with no onFailure handler attached',
+				payload
+			)
 		}
 
 		// Same reason as in `register`, for the chain that was still being written when the
@@ -305,13 +310,15 @@ export class FormRequest<R = DefaultResponse> {
 	 * closes the dialog, stranding the interface on a request that succeeded. Reported rather
 	 * than rethrown because the only caller is a promise callback nobody holds: thrown from
 	 * there it would surface as an unhandled rejection pointing at this file, naming neither
-	 * the handler nor the form.
+	 * the handler nor the form. Where that report goes is the host's to decide:
+	 * `setFormErrorHandler` routes it to their own error reporting, which is where a fault in
+	 * call-site code belongs, rather than to a console someone has to be watching.
 	 */
 	private run(handler: (payload?: any) => void, payload?: any): void {
 		try {
 			handler(payload)
 		} catch (e) {
-			console.error('[Form] a handler attached to a submit threw', e)
+			report('handler-threw', '[Form] a handler attached to a submit threw', e)
 		}
 	}
 }

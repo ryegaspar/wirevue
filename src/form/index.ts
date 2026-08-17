@@ -9,3 +9,5 @@ export {
 export type { FormOptions } from './Form'
 export { default as Errors } from './Errors'
 export type { ErrorsFor } from './Errors'
+export { setFormErrorHandler } from './reporting'
+export type { FormErrorHandler, FormEvent, FormEventKind } from './reporting'
