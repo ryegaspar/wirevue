@@ -83,8 +83,7 @@ given:
 | `onFinally()` | Every outcome, after the handler for that outcome. |
 
 All four are optional and chainable. A failure with no `onFailure` attached is reported rather
-than lost, and a handler that throws does not stop the ones behind it — see
-[Where faults are reported](#where-faults-are-reported) for where those two go.
+than lost, and a handler that throws does not stop the ones behind it.
 
 `error` is a `FormError`: `status` and `data` are always present, so a request that never
 reached the server carries status 0 and an empty body rather than nothing at all.
@@ -170,28 +169,6 @@ back to themselves.
 `isDirty` is a getter, so it re-evaluates whenever a field changes — as long as something
 writes to the field. A component that only writes its model on blur will leave the form clean
 while the user is still typing, which is a property of that component rather than of the form.
-
-### Where faults are reported
-
-Two things happen that no handler asked to hear about: a submit fails with no `onFailure`
-attached, and a handler chained onto a submit throws. Neither can be rethrown — both are reached
-from a promise nothing holds — so they go to `console.error` by default.
-
-Hand them to your own error reporting instead:
-
-```js
-import { setFormErrorHandler } from 'wirevue/form'
-
-setFormErrorHandler(({ kind, message, cause }) => {
-	Sentry.captureException(cause, { extra: { kind, message } })
-})
-```
-
-One handler covers every form in the application. `kind` is `'unwatched-failure'` (`cause` is
-the `FormError`) or `'handler-threw'` (`cause` is whatever was thrown). Nothing goes to the
-console once a handler is installed, so `setFormErrorHandler(() => {})` silences the package and
-`setFormErrorHandler(null)` puts it back. A handler that throws is caught, and its report falls
-back to the console rather than being lost.
 
 ### A field cannot be named after the API
 

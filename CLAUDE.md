@@ -70,7 +70,7 @@ its declarations.
 
 ## Architecture — the form module
 
-Three files behind `src/form/index.ts`, ~725 lines. This is all `src/` holds today.
+Two files behind `src/form/index.ts`, ~580 lines. This is all `src/` holds today.
 
 **`src/form/Form.ts`**
 
@@ -117,21 +117,6 @@ the last word: it records first, then sets `isValidation` from `errors.any()`, s
 fields all carry empty arrays routes to `onFailure` with the response message instead of failing
 in silence.
 
-**`src/form/reporting.ts`**
-
-The two faults the module has nowhere else to put — a failure with no `onFailure` attached, and a
-handler that threw — go through one `report()` rather than a bare `console.error`. Neither can be
-rethrown: both are reached from a promise nobody holds, so a throw would surface as an unhandled
-rejection naming this package instead of the call site. `setFormErrorHandler` (exported from
-`wirevue/form`) hands them to the host's own error reporting, which is where a fault in call-site
-code belongs; with none installed the console is the fallback, and a handler that throws is caught
-and falls back to it too. It is module-level, not a `FormOptions` entry — where an application
-sends errors is one decision for the app, not one every `useForm` call repeats, and
-`FormRequest.inert()` is static with no form to read an option from. Deliberately **no**
-`process.env.NODE_ENV` gate: bundlers replace that string textually and this package defines
-nothing at build time, so the check would read differently depending on who compiled it and not at
-all in unbundled ESM. `setFormErrorHandler(() => {})` is the off switch instead.
-
 ## Conventions
 
 Tabs for indentation, single quotes, no semicolons except where ASI requires one. Comments in
@@ -152,4 +137,6 @@ This applies to source, tests, and config alike. Naming *what the package is for
 
 `documentation/todo.md` holds the backlog and the rationale behind decisions already made.
 `documentation/migration.md` covers moving the consuming application onto this package, which is
-deferred.
+deferred. `documentation/form-deferred.md` holds form-module work that was weighed and put down
+for now — an entry there is a decision, not a gap, so treat it as closed unless the condition it
+names for reopening has been met.

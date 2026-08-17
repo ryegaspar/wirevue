@@ -18,7 +18,7 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (87 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+turned up. `npm test` (81 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
 26 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
@@ -35,6 +35,11 @@ concerned, and everything still open below is additive.
 package into the escort app and sweeping its call sites is work in the app rather than work here.
 That document holds the two steps, what the sweep actually touches, and what to know before
 starting it. Nothing in this file waits on it.
+
+**Deferred work has its own page, `documentation/form-deferred.md`.** Anything weighed and put
+down for now lives there with the condition that would bring it back, so it does not read as a gap
+to be filled the next time someone works through this file. The `console.error` hook is the first
+entry: it was built, and reverted for having no call site.
 
 **Next here**, none of it blocking, in rough order of cheapness:
 
@@ -297,26 +302,11 @@ Painful to change once published.
       working. Pin the existing behaviour first: three tests in `tests/Form/dirtiness.test.ts`
       already assert a watcher re-runs on the write itself, and they are what would catch a
       frozen cache.
-- [x] **Replace the bare `console.error`.** Landed as `setFormErrorHandler`, a module-level hook
-      in a third file, `src/form/reporting.ts`. Both call sites — the unwatched failure in
-      `settle()` and the thrown handler in `run()` — now go through one `report()` that offers
-      the fault to the host before touching the console.
-      **A hook rather than a dev check, and that was the whole answer.** A `process.env.NODE_ENV`
-      test would have been the fragile half: bundlers replace that string textually and this
-      package has no build-time define of its own, so the check reads differently depending on
-      who compiled it, and in an unbundled browser ESM import there is no `process` to read at
-      all. The hook needs none of that, gives the two faults somewhere better than a console to
-      go, and `setFormErrorHandler(() => {})` is the off switch the dev check was for.
-      **Module-level rather than a `FormOptions` entry:** it is where the application sends
-      errors, which is one decision for the app, not one every `useForm` call repeats — and
-      `FormRequest.inert()` is static, so a per-form handler would have to be threaded through it
-      too. The event is `{ kind, message, cause }` with `kind` one of `'unwatched-failure'` or
-      `'handler-threw'`, so a handler can route the fault without parsing the message.
-      Six tests in `tests/Form/reporting.test.ts`, verified failing first against a `report()`
-      that ignores the handler — three fail there, and the fallback test was checked separately
-      against the guard removed. The other two pin behaviour reachable only with the hook in
-      place. Existing console assertions in `handlers.test.ts` and `dropped.test.ts` still pass:
-      with no handler installed the output is unchanged, `console.error(message, cause)`.
+- **Replacing the bare `console.error` is deferred** — moved to
+      `documentation/form-deferred.md`, which holds why, and what the attempt at it established.
+      Short version: the only worthwhile form of the fix is a hook the application installs, and
+      the one consumer has no error reporter to install one from. The two `console.error` calls
+      stay as they are. **Do not re-propose this** until there is somewhere for a fault to go.
 - [ ] **Missing surface — deferred.** `transform()`, `only()` / partial submit, `setError()`,
       `clearErrors(...fields)`, `hasErrors`, `wasSuccessful`. All additive, so none of them
       freeze the API; build one when a call site needs it. `setError()` shrank to sugar when the
