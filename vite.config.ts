@@ -20,6 +20,14 @@ export default defineConfig({
 		},
 		rollupOptions: {
 			/*
+			 * Code shared by more than one entry becomes a chunk of its own, and this puts it
+			 * on the path its declarations already mirror rather than at the root under a
+			 * hashed name. One copy is the point: a second would give each entry its own
+			 * `RequestError`, and `instanceof` would then be false for whichever module a
+			 * check was not written against.
+			 */
+			output: { chunkFileNames: 'shared/[name].js' },
+			/*
 			 * Never bundled. A copy of axios inside this package would not be the instance the
 			 * host registered its interceptors on, so their 401/419 handling would quietly stop
 			 * covering submits; a second Vue would break reactivity across the boundary.

@@ -9,3 +9,10 @@ export {
 export type { FormOptions } from './Form'
 export { default as Errors } from './Errors'
 export type { ErrorsFor } from './Errors'
+/*
+ * The base every `FormError` is one of, shared with the other modules that report a failed
+ * request. Re-exported here so a call site holding failures from more than one of them can test
+ * them against a single type without importing a module it does not otherwise use.
+ */
+export { RequestError } from '../shared/RequestError'
+export type { RequestFailure } from '../shared/RequestError'

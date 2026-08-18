@@ -5,7 +5,7 @@ helper. `useFilters`, which drives one, followed as a third and has its own page
 `documentation/usefilters.md`.
 
 **`useDatatable` is extracted.** Both parts have landed — everything the composable does, now
-including infinite scroll — and nothing on this page is open.
+including infinite scroll and the error surface — and nothing on this page is open.
 `documentation/form.md` stays authoritative for the package as a whole; the settled layout
 decisions below are recorded there, and the form module's remaining work is unaffected by any of
 this.
@@ -54,7 +54,7 @@ object satisfies it, and the same check confirms it.
 
 `src/datatable/useDatatable.ts` and its `index.ts`, published as `wirevue/datatable`. Everything
 the app's version does: the parameters, the load, `change`, `setFilters`, the row edits, the
-seeded first page, the row effects, and infinite scroll. 50 tests in `tests/Datatable/`, in the
+seeded first page, the row effects, and infinite scroll. 57 tests in `tests/Datatable/`, in the
 same `environment: 'node'` as the rest of the suite.
 
 The axios client is injected the way the form module's is, through a fourth `options` argument,
@@ -117,12 +117,59 @@ Four more failures fixed on the way across, in the same spirit as the six above:
 And `infiniteScroll` is held out of the query string, beside `initial`. It was going to the
 server as a parameter, which no endpoint reads.
 
-## What is left
+## Part three: the error surface
 
-**An error surface**, if a call site ever wants one. A failed load currently keeps the rows and
-says nothing; nothing has asked to distinguish "no rows" from "the request failed" yet, and
-surface nobody calls does not get built. `useFilters` asks for reloads and never sees one fail
-either, so if this is ever built it is built here.
+`dtError`, and `RequestError` under it.
+
+A failed load kept the rows and said nothing, which is indistinguishable from a load that
+succeeded and changed nothing — and on the opening load worse than that, because the table then
+renders its empty state and tells the reader there are no records when the request that would
+have established it never came back. `dtError` is that failure, or null.
+
+**Settled: one ref, not a pair.** An append that fails and a replace that fails write the same
+`dtError`, because the fact a call site needs to tell them apart by is whether there are rows on
+screen — `dtData.length` — which is already reactive and already right. A second flag would
+restate it and could disagree with it.
+
+**Settled: cleared as the next attempt starts, not when one succeeds.** Held until the attempt
+after it finished, an error would have a call site showing a failure and a spinner at once, and
+— if that attempt succeeded — go on showing the failure over rows that had just arrived. So what
+it reports is the state of the newest attempt rather than the last thing to have gone wrong.
+Only the newest request may write it, under the same ticket the rows are written under: a
+superseded attempt failing after the one that replaced it succeeded would otherwise describe a
+query whose result is already showing.
+
+**Settled: the normaliser is shared, and lives in `src/shared/`.** `FormError.from` already read
+a rejection into a status, a message, a body and a response; a second copy in the datatable would
+drift the day one of them learned about a shape the other had not seen, and the two modules would
+then disagree about the same failure. So `src/shared/RequestError.ts` holds `readFailure` and the
+`RequestError` class, `FormError extends RequestError` and adds `isValidation`, and both entries
+re-export the base.
+
+- **No `exports` entry for it**, deliberately: `wirevue/shared` fails with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED` the way `wirevue` itself does, and a call site names the type
+  through the module it already imports. A `.d.ts` reaching it by relative path is unaffected —
+  `exports` governs what enters the package from outside, not what one file inside it imports
+  from another.
+- **One class, checked rather than assumed.** Rollup emits the shared code as a single chunk both
+  entries import, and a consumer package outside this repo confirms
+  `RequestError` from `wirevue/form` is the same object as `RequestError` from
+  `wirevue/datatable`, with a `FormError` passing `instanceof` against both. Two copies would
+  leave `instanceof` false for whichever half a check was not written against, which is the whole
+  reason to share it. `output.chunkFileNames` puts that chunk at `dist/shared/RequestError.js`,
+  the path its declarations already mirror.
+- **The type a call site sees** is `ComputedRef<RequestError | null>`. A computed rather than
+  `readonly()`, so what arrives is the error itself and not a proxy standing in for one — an
+  error is replaced whole and never written into, so there is nothing for deep reactivity to
+  track, and a proxied error compares unequal to the rejection it was built from.
+
+One thing changed that is not a fix and is recorded so it is not mistaken for one: the stop a
+failed page puts on the automatic fetching is now written under the ticket guard too, so a
+superseded request writes nothing at all. On its own that half changes no outcome — a load that
+succeeds sets the flag back before the watcher reading it is ever run — and it was kept for
+uniformity after a test written to pin it turned out to pass against the old behaviour as well.
+
+## What is left
 
 **Disconnecting the observer outside a component.** `onUnmounted` is registered only when there
 is an instance to register it against, so a table created outside `setup()` — which is how the

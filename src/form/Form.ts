@@ -1,4 +1,7 @@
 import Errors, { type ErrorsFor } from './Errors'
+import {
+	RequestError, readFailure
+} from '../shared/RequestError'
 import axios, {
 	type AxiosInstance, type AxiosProgressEvent, type AxiosRequestConfig, type AxiosResponse
 } from 'axios'
@@ -203,35 +206,28 @@ function withNullsAsEmpty<V>(value: V, seen: Set<object> = new Set()): V {
 }
 
 /**
- * The rejection value of every failed submit. `status` and `data` are always present, so
- * a call site can branch on them without first checking whether a response arrived at
- * all — a request that never reached the server carries status 0 and an empty body.
+ * The rejection value of every failed submit: a normalised failure, plus whether the fields it
+ * named are the ones a form can mark. `status` and `data` come from the shared base, so they are
+ * always present — a request that never reached the server carries status 0 and an empty body.
  */
-export class FormError extends Error {
+export class FormError extends RequestError {
 	constructor(
 		message: string,
-		public status: number,
-		/**
-		 * The response body. Deliberately `any`, for the reason {@link DefaultResponse} is:
-		 * only the call site knows what its endpoints return, and `unknown` would turn every
-		 * `error.data.message` into a compile error rather than an invitation to type it.
-		 */
-		public data: any,
+		status: number,
+		data: any,
 		// Not readonly: a bag that passes for field errors here can still turn out to hold no
 		// message at all, and whoever records it downgrades the outcome to a plain failure.
 		public isValidation: boolean,
-		/** Absent when the request never reached the server, which is also when `status` is 0. */
-		public response: AxiosResponse | undefined,
+		response: AxiosResponse | undefined,
 		cause?: unknown
 	) {
-		super(message, { cause })
+		super(message, status, data, response, cause)
 
 		this.name = 'FormError'
 
-		// Downlevelled to ES5, `extends Error` produces an object whose prototype is `Error`'s
-		// rather than this class's, and `instanceof FormError` is then false for every instance.
-		// Restoring the link by hand is the only fix that survives that transform, and it costs
-		// nothing where the transform never happens.
+		// Set again after the base constructor has set its own: downlevelled to ES5, the
+		// prototype an `extends` chain produces is the wrong one, and `instanceof FormError`
+		// would be false for every instance built here.
 		Object.setPrototypeOf(this, FormError.prototype)
 	}
 
@@ -242,21 +238,15 @@ export class FormError extends Error {
 	 * nothing to mark against an input and would otherwise fail the submit in silence: no
 	 * field flagged, and the handler that would have shown the message never called.
 	 */
-	static from(e: unknown): FormError {
-		// A rejection can be anything a thrown value can be, so the shape is asserted once here
-		// rather than assumed at each read below.
-		const source = e as { response?: AxiosResponse; message?: string } | null | undefined
-
-		const response = source?.response
-		const status: number = response?.status ?? 0
-		const data = response?.data ?? {}
+	static override from(e: unknown): FormError {
+		const failure = readFailure(e)
 
 		return new FormError(
-			data?.message ?? source?.message ?? 'The request failed.',
-			status,
-			data,
-			status === 422 && isFieldErrors(data?.errors),
-			response,
+			failure.message,
+			failure.status,
+			failure.data,
+			failure.status === 422 && isFieldErrors(failure.data?.errors),
+			failure.response,
 			e
 		)
 	}

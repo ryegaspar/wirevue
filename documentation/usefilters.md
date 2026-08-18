@@ -87,8 +87,10 @@ Nothing here. Two things were weighed and not built:
   so make two requests. Sharing one timer would mean choosing whose wait wins, and the case is a
   reader typing in two boxes at once — rare, and cheap when it happens. Reopen it if a call site
   ever shows it costing a page of results.
-- **An error surface**, which is the datatable's question rather than this module's: filters ask
-  for a reload and never see one fail. See `documentation/usedatatable.md`.
+- **An error surface**, which was the datatable's question rather than this module's and has
+  since been answered there: a reload that fails is reported by the table as `dtError`, so a
+  filter call site reads it off the table it already holds and this module needs nothing.
+  See `documentation/usedatatable.md`.
 
 ## Notes for the sweep, when the app moves over
 

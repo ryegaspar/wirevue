@@ -4,7 +4,10 @@ import {
 import {
 	describe, expect, it
 } from 'vitest'
-import useForm, { FormError } from '../../src/form'
+import useForm, {
+	FormError, RequestError
+} from '../../src/form'
+import { RequestError as RequestErrorFromDatatable } from '../../src/datatable'
 
 /** The `FormError` a submit rejected with, whichever outcome it routed to. */
 async function errorFrom(reject: () => Promise<never>): Promise<FormError> {
@@ -41,6 +44,21 @@ describe('the error a failed submit rejects with', () => {
 		expect(error).toBeInstanceOf(FormError)
 		expect(error).toBeInstanceOf(Error)
 		expect(error.name).toBe('FormError')
+	})
+
+	/*
+	 * The base every module of this package reports a failed request as. A call site holding a
+	 * submit's failure and a table's alongside each other tests both against this one type, so
+	 * it has to be one class rather than a copy per module — two would leave `instanceof` false
+	 * for whichever half a check was not written against.
+	 */
+	it('is a RequestError, the type the other modules report failures as', async () => {
+		const error = await errorFrom(async () => {
+			throw httpError(500, { message: 'Server error.' })
+		})
+
+		expect(error).toBeInstanceOf(RequestError)
+		expect(RequestError).toBe(RequestErrorFromDatatable)
 	})
 
 	it('carries the rejection it was built from as its cause', async () => {

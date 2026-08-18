@@ -18,8 +18,9 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (168 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
-33 `no-explicit-any` warnings deliberately; see the ESLint item.
+turned up. `npm test` (254 across the three modules, 169 of them the form module's),
+`npm run lint` and `npm run typecheck` all pass. Lint prints 77 `no-explicit-any` warnings
+deliberately, 33 of them the form module's; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
 declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
@@ -76,6 +77,17 @@ publish, because anything that imports the package pins it along with the `expor
       have to re-export every module, which drags each module's types into consumers who never
       import it — `useDatatable` needs a PrimeVue type and the form module does not. Adding a
       `.` entry later is additive if a package-wide surface ever earns one.
+- [x] **Code shared between modules lives in `src/shared/`, and is published through the modules
+      that use it rather than under a subpath of its own.** `RequestError` and the normaliser
+      under it are the first of it: `FormError` extends the class and the datatable reports a
+      failed load as one, and both entries re-export it, so a call site names the type through a
+      module it already imports and `wirevue/shared` stays unexported. One class rather than a
+      copy per module is the point — two would leave `instanceof` false for whichever half a
+      check was not written against — so the Vite output gives the shared code a single chunk,
+      `output.chunkFileNames` puts it on the path its declarations already mirror, and a consumer
+      outside this repo checks the identity rather than assuming it. A `.d.ts` reaching a file
+      that has no `exports` entry is fine: `exports` governs what enters the package from
+      outside, not what one file inside it imports from another.
 - [x] **Peer dependencies are package-wide; npm has no per-module notion. Settled: no peer is
       added for a type — or a utility — one module wants.** The datatable module states the table
       event and the route it needs as its own shapes, and the filters module inlines the
@@ -535,7 +547,9 @@ Painful to change once published.
         `tests/Form/partial.test.ts`, on the cast that reaches a runtime guard the types otherwise
         make unreachable. Of the 26:
         - **6 are deliberate and staying.** `DefaultResponse` and `FormError.data` — only a call
-          site knows what its own endpoints return — and the four on the payload boundary
+          site knows what its own endpoints return; the same fact accounts for both warnings in
+          `src/shared/RequestError.ts`, which are that one moved up to the base rather than two
+          more — and the four on the payload boundary
           (`transform`'s return, `_transform`, `narrowTo`'s parameter and return), which are the
           same fact one step earlier: the body a form sends is the endpoint's shape, not the
           form's.

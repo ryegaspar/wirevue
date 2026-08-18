@@ -102,6 +102,10 @@ than lost, and a handler that throws does not stop the ones behind it.
 `error` is a `FormError`: `status` and `data` are always present, so a request that never
 reached the server carries status 0 and an empty body rather than nothing at all.
 
+It extends `RequestError`, the normalised failure every module in this package reports — the
+datatable's `dtError` is one too — so `error instanceof RequestError` holds whichever module the
+failure came from, and a shared handler can take either. `wirevue/form` exports both names.
+
 To drive a request by hand, `form.post('/users').promise` settles for every outcome, validation
 included.
 
@@ -392,9 +396,27 @@ leaves the total null rather than undefined.
 whatever order the server answers, so an older answer arriving late is discarded instead of
 replacing rows the user has already moved on from.
 
-A request that fails leaves the rows as they were and lowers `dtLoading`. It is not rethrown:
-nothing awaits a load, so a rejection could only surface as an unhandled one, and by then the
-application's own interceptors have already seen the status.
+A request that fails leaves the rows as they were, lowers `dtLoading`, and records why in
+`dtError`. It is not rethrown: nothing awaits a load, so a rejection could only surface as an
+unhandled one, and by then the application's own interceptors have already seen the status.
+
+```vue
+<DataTable v-if="!dt.dtError.value || dt.dtData.value.length" :value="dt.dtData.value" />
+<Message v-else severity="error">
+	{{ dt.dtError.value.message }}
+	<Button label="Try again" @click="dt.loadData()" />
+</Message>
+```
+
+`dtError` is null until something goes wrong, and null again as soon as the next attempt
+starts — so it describes the newest attempt rather than the last one to have gone wrong, and a
+retry never shows a spinner and a failure at the same time. It matters most on the opening load:
+without it a table that never heard back looks exactly like a table with no rows, and says so.
+
+The value is a `RequestError`, the same normalised failure the form module's `FormError` extends:
+`status` is 0 when the request never reached the server, `data` is the response body or `{}`, and
+`cause` is the rejection it was built from. One class serves both modules, so a call site holding
+failures from a submit and a load can test them against a single type.
 
 ### State
 
@@ -410,6 +432,7 @@ Every one of these is readonly — the composable writes them, the template read
 | `dtExtra`        | `Ref<object>`           | Whatever the envelope carried beside the page |
 | `dtAppending`    | `Ref<boolean>`          | Whether the load in flight is adding rather than replacing |
 | `dtHasMore`      | `Ref<boolean>`          | Whether there are rows left to fetch    |
+| `dtError`        | `Ref<RequestError \| null>` | Why the last load failed, or null   |
 
 `loadMoreTrigger` comes back too, and is the one thing here that is *not* readonly: it is a
 template ref for the element at the end of the list.

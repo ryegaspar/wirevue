@@ -1,9 +1,11 @@
 import {
-	type UnwrapRef, getCurrentInstance, onMounted,
-	onUnmounted, reactive, readonly,
-	ref, watch
+	type UnwrapRef, computed, getCurrentInstance,
+	onMounted, onUnmounted, reactive,
+	readonly, ref, shallowRef,
+	watch
 } from 'vue'
 import axios, { type AxiosInstance } from 'axios'
+import { RequestError } from '../shared/RequestError'
 
 /**
  * A row. The index signature is what lets `identity` be `keyof T` for a plain interface the
@@ -122,6 +124,19 @@ function useDatatable<T extends DataRow = DataRow>(
 	 * skeleton is the honest thing to show. Both raise dtLoading.
 	 */
 	const dtAppending = ref(false)
+	/*
+	 * Why the last load failed, or null. A failed load keeps the rows it already had and clears
+	 * the loading flag, which on its own is indistinguishable from a load that succeeded and
+	 * changed nothing — and on the opening load it is worse than that, because the table then
+	 * renders its empty state and tells the reader there are no records when nobody has
+	 * established that there are none.
+	 *
+	 * Shallow, and handed out as a computed rather than a readonly ref, so that what a call
+	 * site receives is the error itself: an error is replaced whole and never written into, so
+	 * there is nothing for deep reactivity to track, and a proxy standing in for one would
+	 * compare unequal to the rejection it was built from under an identity check.
+	 */
+	const dtError = shallowRef<RequestError | null>(null)
 	const dtTotalRecords = ref<number | null>(initial?.total ?? null)
 	const dtNumRows = ref(initial?.per_page ?? 25)
 	const dtParams = reactive({
@@ -239,6 +254,14 @@ function useDatatable<T extends DataRow = DataRow>(
 
 		dtLoading.value = true
 		dtAppending.value = append
+		/*
+		 * Cleared as the attempt starts rather than when one succeeds, so what it reports is the
+		 * state of the newest attempt and not the last one to have gone wrong. Held until the
+		 * next attempt begins, an error left standing through a retry would have a call site
+		 * showing a failure and a spinner at the same time, and — if the retry succeeded — going
+		 * on showing the failure over rows that had just arrived.
+		 */
+		dtError.value = null
 
 		return client.get(route.url({ mergeQuery: dtParams }))
 			/*
@@ -248,8 +271,22 @@ function useDatatable<T extends DataRow = DataRow>(
 			 * host application whose axios interceptors have already had their say about the
 			 * status. The rows stay as they were.
 			 */
-			.catch(() => {
-				lastLoadLanded = false
+			.catch((e: unknown) => {
+				/*
+				 * Only the newest request may report a failure, for the same reason it is the
+				 * only one allowed to write rows: a superseded attempt failing after the one
+				 * that replaced it succeeded would put an error on screen describing a query
+				 * whose result is already showing.
+				 *
+				 * The stop below is guarded with it so that a superseded request writes
+				 * nothing at all, which is the rule the ticket exists to state. On its own that
+				 * half changes no outcome — a load that succeeds sets the flag back before the
+				 * watcher reading it is ever run — so it is uniformity rather than a fix.
+				 */
+				if (ticket === latestRequest) {
+					lastLoadLanded = false
+					dtError.value = RequestError.from(e)
+				}
 
 				return null
 			})
@@ -503,6 +540,7 @@ function useDatatable<T extends DataRow = DataRow>(
 	return {
 		dtLoading: readonly(dtLoading),
 		dtAppending: readonly(dtAppending),
+		dtError: computed(() => dtError.value),
 		dtTotalRecords: readonly(dtTotalRecords),
 		dtNumRows: readonly(dtNumRows),
 		dtParams: readonly(dtParams),
