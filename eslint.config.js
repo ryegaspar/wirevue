@@ -25,6 +25,7 @@ export default [
 				structuredClone: true,
 				queueMicrotask: true,
 				setTimeout: true,
+				clearTimeout: true,
 				IntersectionObserver: true,
 				HTMLElement: true,
 				URL: true,

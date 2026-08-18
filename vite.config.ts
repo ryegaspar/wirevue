@@ -10,6 +10,7 @@ export default defineConfig({
 			 */
 			entry: {
 				'datatable/index': 'src/datatable/index.ts',
+				'filters/index': 'src/filters/index.ts',
 				'form/index': 'src/form/index.ts'
 			},
 

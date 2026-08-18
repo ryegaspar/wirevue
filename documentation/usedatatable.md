@@ -1,10 +1,11 @@
 # wirevue — useDatatable
 
 Extracting the app's `useDatatable` into `wirevue/datatable`, the second module after the form
-helper. `useFilters` sits beside it and may follow as a third.
+helper. `useFilters`, which drives one, followed as a third and has its own page,
+`documentation/usefilters.md`.
 
 **`useDatatable` is extracted.** Both parts have landed — everything the composable does, now
-including infinite scroll — and `useFilters` is what is left of this page.
+including infinite scroll — and nothing on this page is open.
 `documentation/form.md` stays authoritative for the package as a whole; the settled layout
 decisions below are recorded there, and the form module's remaining work is unaffected by any of
 this.
@@ -120,11 +121,8 @@ server as a parameter, which no endpoint reads.
 
 **An error surface**, if a call site ever wants one. A failed load currently keeps the rows and
 says nothing; nothing has asked to distinguish "no rows" from "the request failed" yet, and
-surface nobody calls does not get built.
-
-**`useFilters`**, 125 lines, as a third module — the only piece of this page still open. It
-brings its own dependency question: it uses `watchDebounced` from `@vueuse/core`, which is the
-same choice this module just made about PrimeVue, with a smaller thing to inline.
+surface nobody calls does not get built. `useFilters` asks for reloads and never sees one fail
+either, so if this is ever built it is built here.
 
 **Disconnecting the observer outside a component.** `onUnmounted` is registered only when there
 is an instance to register it against, so a table created outside `setup()` — which is how the

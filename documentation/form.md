@@ -41,10 +41,12 @@ down for now lives there with the condition that would bring it back, so it does
 to be filled the next time someone works through this file. The `console.error` hook is the first
 entry: it was built, and reverted for having no call site.
 
-**`useDatatable` has its own page, `documentation/usedatatable.md`, and it is extracted.** All of
-it, infinite scroll included, is published as `wirevue/datatable`; `useFilters` is what is left
-there. The peer-dependency question it raised is closed by inlining rather than declaring; what
-stays here is the layout it lands in, which is settled and package-wide.
+**`useDatatable` and `useFilters` are extracted, each with its own page** —
+`documentation/usedatatable.md` and `documentation/usefilters.md`. Both are published, as
+`wirevue/datatable` and `wirevue/filters`, and neither page has anything open. The dependency
+question each raised — PrimeVue's event types, `@vueuse/core`'s `watchDebounced` — is closed the
+same way, by inlining rather than declaring a package-wide peer for one module's want. What stays
+here is the layout they land in, which is settled and package-wide.
 
 **Next here.** Both shape decisions have landed — reserved names and nested error keys — so
 nothing left below is one. What remains, none of it blocking, in rough order of cheapness:
@@ -52,14 +54,16 @@ nothing left below is one. What remains, none of it blocking, in rough order of 
 - The rest of the deferred surface — `setError()`, `clearErrors(...fields)` and `hasErrors`, all
   three of them sugar over what the error bag already does — when a call site asks for one.
   `transform()`, `only` and `wasSuccessful` have landed; see the API section.
-- Extracting `useFilters` as a third module, in `documentation/usedatatable.md`. `useDatatable`
-  itself is done. Nothing left in the form module is cheaper before a publish than after.
+- Nothing left in the form module is cheaper before a publish than after, and the modules that
+  were — `useDatatable` and `useFilters`, which is what froze the `exports` shape and the peer
+  list — have both landed.
 
 ## Package scope
 
 **Settled: the package is named `wirevue`, and it will carry more than the form helper.**
-`useDatatable` is the second module, published as `wirevue/datatable`, and `useFilters` may
-follow; both live in `documentation/usedatatable.md`.
+`useDatatable` is the second module, published as `wirevue/datatable`, and `useFilters` the
+third, as `wirevue/filters`; each has its own page, `documentation/usedatatable.md` and
+`documentation/usefilters.md`.
 
 What stays here is the layout every module lands in. It is cheap now and expensive after the first
 publish, because anything that imports the package pins it along with the `exports` shape:
@@ -73,11 +77,12 @@ publish, because anything that imports the package pins it along with the `expor
       import it — `useDatatable` needs a PrimeVue type and the form module does not. Adding a
       `.` entry later is additive if a package-wide surface ever earns one.
 - [x] **Peer dependencies are package-wide; npm has no per-module notion. Settled: no peer is
-      added for a type one module wants.** The datatable module states the table event and the
-      route it needs as its own shapes, so a consumer that only imports `wirevue/form` is never
-      asked for a UI library. `peerDependenciesMeta` was the alternative and was not taken. See
-      `documentation/usedatatable.md`, including the check that the inlined shapes still accept
-      the real ones.
+      added for a type — or a utility — one module wants.** The datatable module states the table
+      event and the route it needs as its own shapes, and the filters module inlines the
+      debounced watch it used to import, so a consumer that only imports `wirevue/form` is never
+      asked for a UI library or a utility library. `peerDependenciesMeta` was the alternative and
+      was not taken. See `documentation/usedatatable.md`, including the check that the inlined
+      shapes still accept the real ones, and `documentation/usefilters.md`.
 
 ## Settled decisions
 

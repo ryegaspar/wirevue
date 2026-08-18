@@ -8,9 +8,8 @@ another. There is no root entry: `import ... from 'wirevue'` fails rather than r
 ```js
 import useForm from 'wirevue/form'
 import useDatatable from 'wirevue/datatable'
+import useFilters from 'wirevue/filters'
 ```
-
-`useFilters` is expected to follow.
 
 ## Requirements
 
@@ -508,6 +507,8 @@ the previous value would go on being sent.
 `setFilters` does the same without fetching, for seeding defaults during setup — going through
 `change` there would fire a second request before the first has landed.
 
+Both are what `wirevue/filters` drives; see below if you want the filter state held for you.
+
 ### Infinite scroll
 
 Turn it on with `infiniteScroll`, and bind `loadMoreTrigger` to an element at the end of the
@@ -557,6 +558,105 @@ fast as the loading flag clears. Scrolling away and back asks again.
 
 Infinite scroll needs `meta.total` in the response. Without it there is no count to compare
 against, and the list ends after its first page.
+
+## wirevue/filters
+
+Filter state for a datatable: it holds what the controls are showing, decides which filters are
+active, and reloads the table when one settles.
+
+```js
+import useDatatable from 'wirevue/datatable'
+import useFilters from 'wirevue/filters'
+import { index } from '@/routes/bookings'
+
+const dt = useDatatable(index, {}, 'id')
+
+const filters = useFilters(dt, {
+	search: { default: '', debounce: 500 },
+	status: {
+		default: 'all',
+		transform: value => (value === 'all' ? null : value)
+	},
+	escort: { default: [] }
+})
+```
+
+Bind the values straight to your controls — everything else follows from a write to one:
+
+```vue
+<InputText v-model="filters.values.search" />
+<Select v-model="filters.values.status" :options="statuses" />
+<Button v-if="filters.activeCount" label="Clear" @click="filters.reset()" />
+```
+
+The first argument is anything with `change` and `setFilters` — a `useDatatable` satisfies it, and
+so does an object of your own with those two methods. Neither module imports the other.
+
+### Defining a filter
+
+| Key         | Type                 | What it does                                              |
+|-------------|----------------------|-----------------------------------------------------------|
+| `default`   | any                  | The opening value, and what `reset()` restores            |
+| `debounce`  | `number`             | Milliseconds to wait after the last change; omit to reload on the change itself |
+| `transform` | `(value) => unknown` | What to send for what the control holds                   |
+
+`default` types the field, so `transform` receives the value rather than `unknown`, and
+`filters.values` reads back the types you defined.
+
+**A filter is inactive when its value is null, undefined, an empty string or an empty array** —
+after the transform, if there is one. An inactive filter is sent as null, which is how a cleared
+filter is dropped from the query rather than left behind filtering. That is what `transform` is
+usually for: an "any status" option is the absence of a parameter, not a parameter meaning
+anything.
+
+```js
+status: {
+	default: 'all',
+	transform: value => (value === 'all' ? null : value)
+}
+```
+
+A value that is falsy but not empty — `0`, `false` — is an active filter, and is sent.
+
+### What you get back
+
+| Name          | Type                       | What it is                                        |
+|---------------|----------------------------|---------------------------------------------------|
+| `values`      | the shape you defined      | The live values, for `v-model`                    |
+| `activeCount` | `number`                   | How many filters are carrying a value             |
+| `isActive`    | `(key) => boolean`         | Whether that one is                               |
+| `reset`       | `() => Promise<void>`      | Every filter back to its default, one reload      |
+| `set`         | `(values) => Promise<void>`| Write several values, one reload                  |
+
+`reset()` and `set()` reload once rather than once per filter, and they reload immediately
+whatever the debounce on any field they touch — a value your code set is not a value being typed.
+Both cancel a debounce still counting down, so a keystroke in flight cannot land afterwards and
+ask for the same page again.
+
+### The opening request
+
+The defaults are written into the table's parameters as the composable is created, before the
+mount-time load, so the first page already reflects what the controls are showing. Create the
+filters in `setup`, alongside the table:
+
+```js
+const dt = useDatatable(index, {}, 'id')
+const filters = useFilters(dt, { status: { default: 'pending' } })
+```
+
+Created later — after the table has already loaded — the defaults still reach the parameters, but
+not the request that has already gone.
+
+### Debouncing
+
+Each field has its own timer, so a slow one does not hold up a fast one, and each fires on the
+trailing edge: a search box sends one request from where the typing stopped, not one per
+keystroke. A pending timer is cancelled when the component unmounts, so a reload cannot go out
+for a table nobody is looking at. Outside a component there is no unmount to hook — call
+`reset()` or `set()`, both of which cancel, or let the timer run.
+
+Values are watched deeply, so a control that mutates its array or object in place — pushing an id
+onto a selection rather than replacing it — reloads like any other change.
 
 ## Development
 
