@@ -4,8 +4,8 @@ import {
 import {
 	effect, nextTick
 } from 'vue'
+import useForm, { Form } from '../../src/form'
 import { createClient } from '../support/client'
-import useForm from '../../src/form'
 
 /**
  * Dirtiness is a deep comparison between the baseline and the live fields, and it is read on
@@ -119,14 +119,14 @@ describe('an array against an object', () => {
 })
 
 /**
- * `isDirty` is a plain getter, so it is only as live as the dependencies the comparison
- * happens to read. A watcher on it has to re-run on the write itself — not on the next
- * unrelated render — or a button bound to it stays wrong until something else disturbs the
- * component. When dirtiness appears to lag behind an input, this is the half to rule out
- * first: it means the write reached the field, and the delay is in whatever performed it.
+ * `isDirty` is only as live as the dependencies the comparison happens to read. A watcher on it
+ * has to see the write itself — not the next unrelated render — or a button bound to it stays
+ * wrong until something else disturbs the component. When dirtiness appears to lag behind an
+ * input, this is the half to rule out first: it means the write reached the field, and the delay
+ * is in whatever performed it.
  */
 describe('dirtiness tracks the write, not the render', () => {
-	it('re-runs a watcher on every write to a field', async () => {
+	it('re-runs a watcher on the write that changes the answer', async () => {
 		const { client } = createClient()
 		const form = useForm({
 			name: '',
@@ -145,10 +145,15 @@ describe('dirtiness tracks the write, not the render', () => {
 			form.name = value
 
 			await nextTick()
+
+			expect(form.isDirty).toBe(true)
 		}
 
+		// The writes after the first leave the answer where it already was, and a watcher is
+		// not re-run for a value that did not move — which is what caching the answer buys
+		// over recomputing it: the comparison is what changed, not what anyone can observe.
 		expect(seen).toEqual([
-			false, true, true, true
+			false, true
 		])
 	})
 
@@ -190,5 +195,115 @@ describe('dirtiness tracks the write, not the render', () => {
 		expect(seen).toEqual([
 			false, true, false
 		])
+	})
+})
+
+/**
+ * The comparison walks every field, and `isDirty` is read on every re-render of every component
+ * bound to it, so the answer is cached against the reactive values that produced it and computed
+ * again only when one of them moves. A cache is worth no more than its invalidation: one that
+ * fills and never empties freezes dirtiness at whatever it happened to be the first time anything
+ * asked, which is a worse failure than the cost it was saving.
+ */
+describe('the dirtiness answer', () => {
+	/**
+	 * Counts the comparisons actually performed, by standing in front of the assembly of live
+	 * values each one starts with. An own property shadows the method on the prototype, which is
+	 * where the comparison reaches either way.
+	 */
+	const countComparisons = (form: { data(): unknown }) => {
+		let count = 0
+		const assemble = form.data.bind(form)
+
+		form.data = () => {
+			count++
+
+			return assemble()
+		}
+
+		return () => count
+	}
+
+	it('is computed once while nothing has changed', () => {
+		const { client } = createClient()
+		const form = useForm({ name: 'Ada' }, { client })
+		const comparisons = countComparisons(form)
+
+		expect(form.isDirty).toBe(false)
+		expect(form.isDirty).toBe(false)
+		expect(form.isDirty).toBe(false)
+
+		expect(comparisons()).toBe(1)
+	})
+
+	it('is computed again after a write to a field', () => {
+		const { client } = createClient()
+		const form = useForm({ name: 'Ada' }, { client })
+		const comparisons = countComparisons(form)
+
+		expect(form.isDirty).toBe(false)
+
+		form.name = 'Grace'
+
+		expect(form.isDirty).toBe(true)
+		expect(comparisons()).toBe(2)
+	})
+
+	/**
+	 * The one a cache built over the unwrapped instance would fail: a raw field read registers
+	 * no dependency, so nothing beneath a field would ever invalidate it.
+	 */
+	it('is computed again after a write nested inside a field', () => {
+		const { client } = createClient()
+		const form = useForm({ profile: { name: 'Ada' } }, { client })
+
+		expect(form.isDirty).toBe(false)
+
+		form.profile.name = 'Grace'
+
+		expect(form.isDirty).toBe(true)
+	})
+
+	it('follows the baseline a successful submit re-takes', async () => {
+		const { client } = createClient()
+		const form = useForm({ name: 'Ada' }, { client })
+
+		form.name = 'Grace'
+
+		expect(form.isDirty).toBe(true)
+
+		await form.post('/people').promise
+
+		expect(form.isDirty).toBe(false)
+	})
+
+	it('follows the baseline reset() restores', () => {
+		const { client } = createClient()
+		const form = useForm({ name: 'Ada' }, { client })
+
+		form.name = 'Grace'
+
+		expect(form.isDirty).toBe(true)
+
+		form.reset()
+
+		expect(form.isDirty).toBe(false)
+	})
+
+	/**
+	 * A form built without `useForm` is not inside a reactive proxy, so there is nothing to
+	 * invalidate a cache and no cache is installed: every read compares. Caching one of these
+	 * against reads that notify nobody is exactly how dirtiness would freeze.
+	 */
+	it('is computed on every read of a form built without useForm', () => {
+		const form = new Form({ name: 'Ada' }) as Form<{ name: string }> & { name: string }
+		const comparisons = countComparisons(form)
+
+		expect(form.isDirty).toBe(false)
+
+		form.name = 'Grace'
+
+		expect(form.isDirty).toBe(true)
+		expect(comparisons()).toBe(2)
 	})
 })

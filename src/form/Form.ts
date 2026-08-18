@@ -3,7 +3,7 @@ import axios, {
 	type AxiosInstance, type AxiosResponse
 } from 'axios'
 import {
-	reactive, toRaw
+	computed, reactive, toRaw
 } from 'vue'
 
 type HttpAction = 'get' | 'post' | 'put' | 'patch' | 'delete'
@@ -380,6 +380,15 @@ function deepEqual(obj1: any, obj2: any, seen: Map<object, object> = new Map()):
 }
 
 /**
+ * The dirtiness comparison itself, kept out of the class so that the cached form of it can run
+ * against the reactive proxy a form is handed out inside. As a method it would be one more name
+ * a field is forbidden to take, for something no call site has any reason to reach.
+ */
+function differsFromBaseline(form: { initialData: unknown; data(): unknown }): boolean {
+	return !deepEqual(form.initialData, form.data())
+}
+
+/**
  * Every name a class defines, its prototype chain included and `Object.prototype` excluded.
  * Own properties are in there too, which is the reason this takes an instance: `defaultData`,
  * `errors` and the rest are assigned in the constructor and appear nowhere on the prototype.
@@ -508,12 +517,25 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 
 	private _processing: boolean
 
+	/**
+	 * The cached comparison, installed by `useForm` once the instance is inside a reactive
+	 * proxy and absent on an instance that is not — see both sites for why it cannot be built
+	 * here in the constructor.
+	 */
+	private _dirtyMemo: (() => boolean) | null = null
+
 	get processing(): boolean {
 		return this._processing
 	}
 
+	/**
+	 * Whether anything differs from the baseline. The comparison walks every field and this is
+	 * read on every re-render of every component bound to it, so a form from `useForm` answers
+	 * from a cache; one constructed directly compares on each read, having no reactivity to
+	 * invalidate a cache with.
+	 */
 	get isDirty(): boolean {
-		return !deepEqual(this.initialData, this.data())
+		return this._dirtyMemo ? this._dirtyMemo() : differsFromBaseline(this)
 	}
 
 	setInitialData(data: Partial<T>) {
@@ -686,5 +708,30 @@ export default function useForm<T extends Record<string, any>>(
 	fields: T,
 	options: FormOptions = {}
 ): Form<T> & T {
-	return reactive(new Form<T>(fields, options)) as unknown as Form<T> & T
+	const form = reactive(new Form<T>(fields, options)) as unknown as Form<T> & T
+
+	/*
+	 * Dirtiness is a deep walk of every field, run on every re-render of every component bound
+	 * to `isDirty`, so the answer is cached against the reactive values it read and computed
+	 * again only when one of them moves.
+	 *
+	 * Built here rather than in the constructor because a `computed` created there would close
+	 * over the unwrapped instance, and reading a raw field registers no dependency: the cache
+	 * would fill on the first read and never invalidate, freezing dirtiness at whatever it was
+	 * the first time anything asked. Slow is a cost; frozen is a form that cannot be saved.
+	 *
+	 * The comparison stops at the first difference it finds, leaving the fields past it unread
+	 * and so untracked. That is safe rather than lucky: reaching a difference at all means the
+	 * answer is already `true`, and it can only turn `false` again through a write somewhere on
+	 * the path that produced it — every step of which was read, and so is tracked.
+	 */
+	const dirty = computed(() => differsFromBaseline(form))
+
+	// The cast is what a private member costs from outside the class; the alternative is a
+	// public installer, which would reserve a field name to serve one call site in this file.
+	const memoized = form as unknown as { _dirtyMemo: () => boolean }
+
+	memoized._dirtyMemo = () => dirty.value
+
+	return form
 }

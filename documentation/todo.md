@@ -18,7 +18,7 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (108 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+turned up. `npm test` (114 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
 28 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
@@ -44,7 +44,7 @@ entry: it was built, and reverted for having no call site.
 **Next here.** Both shape decisions have landed — reserved names and nested error keys — so
 nothing left below is one. What remains, none of it blocking, in rough order of cheapness:
 
-- `isDirty` memoization, `FormData`, and the deferred surface. All larger, all additive.
+- `FormData` and the deferred surface. Both larger, both additive.
 - Extracting `useDatatable`, which brings the optional-peer question in "Package scope" with it.
 
 ## Package scope
@@ -341,17 +341,39 @@ Painful to change once published.
       no alias: one consumer, one sweep, and an alias would outlive the migration it was for.
       15 call sites in the escort app, 28 here. `is_dirty` is now an ordinary field name and
       `isDirty` a reserved one, which the reserved-name list below and the README both state.
-- [ ] **Memoize `isDirty`.** An uncached getter running a full deep compare over reactive
-      proxies, on every re-render of every component that reads it.
-      **The obvious fix does not work.** `useForm` returns `reactive(new Form(...))`, so a
-      `computed` created in the constructor closes over the *raw* instance. Reading a raw field
-      registers no dependency, so it would cache on first read and never invalidate — dirtiness
-      would freeze silently, which is worse than being slow. The computed has to be created
-      against the proxy, which means assembling it in `useForm` after `reactive()` rather than
-      in the constructor, and `Form` on its own — `new Form(...)`, unwrapped — has to keep
-      working. Pin the existing behaviour first: three tests in `tests/Form/dirtiness.test.ts`
-      already assert a watcher re-runs on the write itself, and they are what would catch a
-      frozen cache.
+- [x] **Memoize `isDirty`.** Landed as a `computed` assembled in `useForm` *after* `reactive()`
+      and installed on a private `_dirtyMemo`, which the getter answers from when it is there.
+      In the constructor it would have closed over the raw instance, where a field read registers
+      no dependency: the cache would fill on the first read and never invalidate, freezing
+      dirtiness rather than merely being slow. `new Form(...)` unwrapped keeps working and
+      compares on every read — there is no reactivity around it to invalidate a cache with, so
+      caching one there is the same freeze by another route.
+      **Measured rather than assumed:** 20,000 reads of a 40-field form with nothing changing
+      went from 6.75s to 6ms; with a write before each read — every one a real comparison — it is
+      0.9s, which is the floor the cache cannot go below and what the old path was paying per
+      render.
+      The comparison itself moved out of the getter into a free `differsFromBaseline(form)`
+      rather than a second method, so the memo can run it against the proxy without reserving
+      another field name. `_dirtyMemo` reserves one, automatically: the list is derived from the
+      instance, and the drift-guard test covers it with no edit. The README's hand-written copy
+      of that list needed one.
+      **The comparison short-circuits, and that is safe rather than lucky.** It stops at the
+      first difference, leaving later fields unread and so untracked — but reaching a difference
+      means the answer is already `true`, and it can only turn `false` again through a write on
+      the path that produced it, every step of which was read.
+      Six tests in `tests/Form/dirtiness.test.ts`, one failing first: the one that counts the
+      comparisons behind three unchanged reads, which was 3 and is now 1. The rest pin
+      invalidation — a write, a nested write, `reset()`, the baseline a successful submit
+      re-takes — and the uncached path on an unwrapped `Form`.
+      **One existing test changed with it, and the change is the point.** A watcher on `isDirty`
+      used to re-run on every write to a field; it now re-runs only on the write that moves the
+      answer, because Vue does not notify a computed's dependents when its value did not change.
+      `['a', 'ab', 'abc']` typed into a field is one re-render of everything bound to dirtiness
+      instead of three. What the test still pins is that the write itself is what the watcher
+      sees — the half to rule out when dirtiness looks like it is lagging an input.
+      **Narrowed, deliberately:** a write that bypasses reactivity — `toRaw(form).name = 'x'` —
+      no longer shows up on the next read, since nothing marks the cache stale. Stated in the
+      README beside the on-blur caveat it belongs with.
 - **Replacing the bare `console.error` is deferred** — moved to
       `documentation/form-deferred.md`, which holds why, and what the attempt at it established.
       Short version: the only worthwhile form of the fix is a hook the application installs, and

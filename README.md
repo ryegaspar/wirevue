@@ -201,9 +201,11 @@ The baseline is what the form was constructed with, re-taken after every success
 comparison is structural and handles `Date`s, nested objects and arrays, and values that refer
 back to themselves.
 
-`isDirty` is a getter, so it re-evaluates whenever a field changes — as long as something
-writes to the field. A component that only writes its model on blur will leave the form clean
-while the user is still typing, which is a property of that component rather than of the form.
+`isDirty` is cached and recomputed whenever a field changes — as long as something writes to the
+field. A component that only writes its model on blur will leave the form clean while the user is
+still typing, which is a property of that component rather than of the form. A write that steps
+around reactivity on purpose, through `toRaw(form)`, is the same case: nothing marks the cached
+answer stale, so it stands until the next ordinary change.
 
 ### A field cannot be named after the API
 
@@ -219,8 +221,8 @@ The names it refuses, which are every member of the form and of its error bag:
 
 `data`, `defaultData`, `initialData`, `rawData`, `errors`, `processing`, `isDirty`, `reset`,
 `setInitialData`, `setCurrentDataAsInitial`, `submit`, `get`, `post`, `put`, `patch`, `delete`,
-`record`, `clear`, `first`, `any`, `all`, `constructor`, and the internals `_client` and
-`_processing`.
+`record`, `clear`, `first`, `any`, `all`, `constructor`, and the internals `_client`,
+`_processing` and `_dirtyMemo`.
 
 The error bag's names are in there because Laravel keys its messages by field name and the bag
 stores each message as a property under that key, so a field named `clear` would leave
