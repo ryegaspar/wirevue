@@ -21,6 +21,16 @@ interface SubmitOptions<T = any> {
 	resetAfterSuccess?: boolean;
 	dataOverrides?: Partial<T> | null;
 	/**
+	 * Send these fields and no others, for saving one input on blur or one section of a longer
+	 * form. Left out, every field the form was built with goes — which an endpoint that writes
+	 * what it is handed turns into an overwrite of the fields the user never opened.
+	 *
+	 * Per submit rather than a setting on the form: a subset that outlived the call it was
+	 * written for would silently narrow the next full save, and nothing about the payload would
+	 * say so.
+	 */
+	only?: (keyof T)[] | null;
+	/**
 	 * Send a multipart body even with no file in the payload. For an endpoint that only ever
 	 * reads one — a form whose file field is optional would otherwise change content type
 	 * depending on whether the user picked anything.
@@ -59,11 +69,17 @@ const laravelHeaders = {
 	'X-Requested-With': 'XMLHttpRequest'
 }
 
-const submitDefaults: Required<SubmitOptions> = {
+/**
+ * `only` is pinned to its own default rather than typed against a field list: one object stands
+ * in for every form's defaults, and the fields it could name are a different set for each.
+ */
+const submitDefaults: Omit<Required<SubmitOptions>, 'only'> & { only: null } = {
 	// The form keeps its values. Call sites here repopulate on open rather than on close,
 	// and clearing the fields while a dialog is still animating shut reads as a glitch.
 	resetAfterSuccess: false,
 	dataOverrides: null,
+	// Every field, which is what a form with no partial submit in it means.
+	only: null,
 	// A file in the payload asks for this on its own; the option is for the endpoint that
 	// expects multipart whether or not one was chosen.
 	forceFormData: false,
@@ -124,6 +140,30 @@ function containsFile(value: unknown, seen: Set<object> = new Set()): boolean {
 /** The fields holding a file, named so a refusal can say which ones they were. */
 function fileFields(data: Record<string, unknown>): string[] {
 	return Object.keys(data).filter(field => containsFile(data[field]))
+}
+
+/**
+ * The payload cut down to the fields a partial submit asked for.
+ *
+ * A name with nothing behind it is refused rather than skipped: the payload would go out missing
+ * the field the call site meant to send, the endpoint would answer about what it was given, and
+ * nothing anywhere would mention the name that was wrong. An empty list is not that mistake — it
+ * says send nothing, and sends nothing.
+ */
+function narrowTo(data: Record<string, any>, fields: string[]): Record<string, any> {
+	const missing = fields.filter(field => !Object.hasOwn(data, field))
+
+	if (missing.length > 0) {
+		throw new Error(
+			`[Form] A partial submit asked for ${missing.join(', ')}, which this form has no `
+			+ `field for and no override supplied. Nothing would be sent under that name. `
+			+ `Name a field the form was built with.`
+		)
+	}
+
+	return Object.fromEntries(fields.map(field => [
+		field, data[field]
+	]))
 }
 
 /**
@@ -627,6 +667,11 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	/** Null unless a multipart submit is in flight: see {@link Form.progress}. */
 	private _progress: number | null = null
 
+	/** The payload rewrite a call site installed, if it installed one: see {@link Form.transform}. */
+	private _transform: ((data: T) => Record<string, any>) | null = null
+
+	private _wasSuccessful = false
+
 	get processing(): boolean {
 		return this._processing
 	}
@@ -638,6 +683,40 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	 */
 	get progress(): number | null {
 		return this._progress
+	}
+
+	/**
+	 * Whether the last submit succeeded, for a template to render a success by. `onSuccess` is
+	 * where to *act* on one; without this a call site that only wants to show one has to keep
+	 * the same flag by hand beside every submit it writes.
+	 *
+	 * Cleared as the next submit starts rather than when it lands, so a badge bound to it comes
+	 * down when the user submits again instead of a round trip later, and cleared by
+	 * {@link Form.reset} — a form put back to its initial values is not claiming a save.
+	 */
+	get wasSuccessful(): boolean {
+		return this._wasSuccessful
+	}
+
+	/**
+	 * Rewrite the payload on its way out, without touching the fields a component is bound to.
+	 * The callback is handed a detached copy of the form's values and returns whatever the
+	 * endpoint reads, so a field can be renamed, dropped, combined or computed with nothing on
+	 * screen changing and dirtiness still answering for the values the user actually sees.
+	 *
+	 * It runs on every later submit until another call replaces it, which is what makes it a
+	 * statement about the endpoint's shape rather than about one request; a `reset()` leaves it
+	 * alone for the same reason. Assembling the body at the call site instead is the alternative
+	 * it exists to avoid, and it costs the file detection, the null handling and the `_method`
+	 * spoofing that only go through a submit.
+	 *
+	 * The callback's argument is typed as the form's fields, which is what it is handed on an
+	 * ordinary submit. A partial submit hands it fewer keys than that — the ones `only` named.
+	 */
+	transform(callback: (data: T) => Record<string, any>): this {
+		this._transform = callback
+
+		return this
 	}
 
 	/**
@@ -698,6 +777,10 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 		}
 
 		this.errors.clear()
+
+		// A form back at the values it was built with is not reporting the last save any more.
+		// The success path sets this again after the reset it may have asked for.
+		this._wasSuccessful = false
 	}
 
 	/**
@@ -766,6 +849,7 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 
 		this.errors.clear()
 		this._processing = true
+		this._wasSuccessful = false
 
 		let submitData: Record<string, any>
 		let multipart: boolean
@@ -776,6 +860,22 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 				...config.dataOverrides
 			}
 
+			// Narrowed before the rewrite below, because `only` names the form's own fields and
+			// a rewrite is free to leave none of them: run the other way round, a subset asked
+			// for by field name would be matched against keys that answer to the endpoint.
+			if (config.only) {
+				submitData = narrowTo(submitData, config.only as string[])
+			}
+
+			// The payload is already a detached clone, so a callback that edits its argument in
+			// place cannot reach the live fields — and the fields are what the form goes on
+			// showing and comparing for dirtiness, whatever shape leaves here.
+			if (this._transform) {
+				submitData = this._transform(submitData as T)
+			}
+
+			// Read after both, so a file the rewrite added asks for a multipart body and one on a
+			// field left out of a partial submit does not.
 			const files = fileFields(submitData)
 
 			multipart = config.forceFormData || files.length > 0
@@ -847,6 +947,10 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 				} else {
 					this.setCurrentDataAsInitial()
 				}
+
+				// After the reset above, which clears it: the values are back where they
+				// started, but the submit that put them there still succeeded.
+				this._wasSuccessful = true
 
 				return response.data
 			})

@@ -102,6 +102,16 @@ reached the server carries status 0 and an empty body rather than nothing at all
 To drive a request by hand, `form.post('/users').promise` settles for every outcome, validation
 included.
 
+`form.wasSuccessful` is the same answer as a value rather than a callback, for rendering a
+success rather than acting on one:
+
+```vue
+<p v-if="form.wasSuccessful">Saved.</p>
+```
+
+It clears as the next submit starts, so the message comes down when the user submits again rather
+than a round trip later, and `form.reset()` clears it too.
+
 ### Typing the response
 
 Name the response body on the verb and both `onSuccess` and `promise` carry it:
@@ -146,8 +156,40 @@ takes what was submitted as the new baseline. `dataOverrides` is merged over the
 one request. An option set to `undefined` means "not specified", so forwarding an optional
 variable leaves the default in place.
 
+`only` sends a subset — one input saved on blur, or one section of a longer form — and leaves
+every other field where it is:
+
+```js
+form.patch(`/users/${id}`, { only: [ 'email' ] })
+```
+
+The names are typed against the form's own fields, so a misspelt one is a compile error, and a
+name the form has no field for is refused at the call rather than sent as a payload quietly
+missing it. It applies to that request alone: there is no partial mode to leave switched on and
+narrow the next full save.
+
 Two further options, `forceFormData` and `onUploadProgress`, belong to file uploads and are
 covered below.
+
+### Reshaping the payload
+
+`transform` rewrites the body on its way out without touching the fields your inputs are bound
+to, for the endpoint whose shape is not the form's:
+
+```js
+form.transform(data => ({
+	name: `${data.firstName} ${data.lastName}`,
+	role: data.role ?? 'member'
+})).post('/users')
+```
+
+The callback receives a detached copy of the values, so editing it in place cannot reach the
+fields. Those go on rendering, and `isDirty` goes on answering, for what the user actually sees.
+
+It stays installed until another call replaces it — it describes the endpoint, not one request —
+and `reset()` leaves it alone. Assembling the body at the call site instead costs you the file
+detection, the null handling and the `_method` spoofing that only happen on the way through a
+submit.
 
 ### File uploads
 
@@ -281,9 +323,10 @@ collision rather than letting it through:
 The names it refuses, which are every member of the form and of its error bag:
 
 `data`, `defaultData`, `initialData`, `rawData`, `errors`, `processing`, `progress`, `isDirty`,
-`reset`, `setInitialData`, `setCurrentDataAsInitial`, `submit`, `bodyConfig`, `get`, `post`,
-`put`, `patch`, `delete`, `record`, `clear`, `first`, `any`, `all`, `constructor`, and the
-internals `_client`, `_processing`, `_dirtyMemo` and `_progress`.
+`wasSuccessful`, `reset`, `setInitialData`, `setCurrentDataAsInitial`, `transform`, `submit`,
+`bodyConfig`, `get`, `post`, `put`, `patch`, `delete`, `record`, `clear`, `first`, `any`, `all`,
+`constructor`, and the internals `_client`, `_processing`, `_dirtyMemo`, `_progress`,
+`_transform` and `_wasSuccessful`.
 
 The error bag's names are in there because Laravel keys its messages by field name and the bag
 stores each message as a property under that key, so a field named `clear` would leave

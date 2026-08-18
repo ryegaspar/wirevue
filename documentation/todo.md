@@ -10,7 +10,7 @@ handle (`onSuccess` / `onValidation` / `onFailure` / `onFinally`).
 
 `src/form/Form.ts` and `src/form/Errors.ts` started as verbatim copies of the escort app's
 `resources/js/Helpers/`. **They have since diverged**, in path as well as content: the files
-moved under `src/form/` when the module layout settled, `Form.ts` is 690 lines against the app's
+moved under `src/form/` when the module layout settled, `Form.ts` is 1,034 lines against the app's
 329, and `Errors.ts` 91 against its 52 now the dual storage is gone. Line references below no
 longer point at either copy reliably — treat them as "roughly here, find the symbol". Prefer
 naming the symbol when writing new ones.
@@ -18,8 +18,8 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (142 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
-28 `no-explicit-any` warnings deliberately; see the ESLint item.
+turned up. `npm test` (168 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+33 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
 declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
@@ -41,22 +41,27 @@ down for now lives there with the condition that would bring it back, so it does
 to be filled the next time someone works through this file. The `console.error` hook is the first
 entry: it was built, and reverted for having no call site.
 
+**`useDatatable` has its own page now, `documentation/usedatatable.md`.** The next module, the
+two app types it is coupled to, and the package-wide peer-dependency question it brings with it
+all live there. What stays here is the layout it lands in, which is settled and package-wide.
+
 **Next here.** Both shape decisions have landed — reserved names and nested error keys — so
 nothing left below is one. What remains, none of it blocking, in rough order of cheapness:
 
-- The deferred surface, when a call site asks for a piece of it.
-- Extracting `useDatatable`, which brings the optional-peer question in "Package scope" with it.
-  With `FormData` landed, nothing left in the form module is cheaper before a publish than after.
+- The rest of the deferred surface — `setError()`, `clearErrors(...fields)` and `hasErrors`, all
+  three of them sugar over what the error bag already does — when a call site asks for one.
+  `transform()`, `only` and `wasSuccessful` have landed; see the API section.
+- Extracting `useDatatable`, in `documentation/usedatatable.md`. With `FormData`, `transform` and
+  partial submits landed, nothing left in the form module is cheaper before a publish than after.
 
 ## Package scope
 
 **Settled: the package is named `wirevue`, and it will carry more than the form helper.**
-`useDatatable` is the next module — 310 lines, 23 call sites in the app, and it already has its
-own 135-line `useDatatable.md` worth bringing across. `useFilters` (125 lines) sits beside it
-and may follow.
+`useDatatable` is the next module and `useFilters` may follow; both live in
+`documentation/usedatatable.md`, along with the peer-dependency question the first of them brings.
 
-These three are cheap now and expensive after the first publish, because anything that imports
-the package pins the layout and the `exports` shape:
+What stays here is the layout every module lands in. It is cheap now and expensive after the first
+publish, because anything that imports the package pins it along with the `exports` shape:
 
 - [x] **Directory layout.** One directory per module, each with its own `index.ts` as the entry:
       `src/form/{Form,Errors,index}.ts`. `src/` has no root barrel, deliberately — see below.
@@ -66,20 +71,10 @@ the package pins the layout and the `exports` shape:
       have to re-export every module, which drags each module's types into consumers who never
       import it — `useDatatable` needs a PrimeVue type and the form module does not. Adding a
       `.` entry later is additive if a package-wide surface ever earns one.
-- [ ] **Peer dependencies are package-wide; npm has no per-module notion.** If PrimeVue becomes
-      a peer for `useDatatable`, a form-only consumer gets asked for it too. Either declare it
-      optional through `peerDependenciesMeta`, or inline the one type and avoid the dependency.
-      Subpaths make this easier but do not solve it: they keep the *type graph* apart, while the
-      install prompt is still package-wide.
-
-`useDatatable` is coupled to the app at exactly two type positions, each used once, so neither
-is structural — but both must go before it can be extracted:
-
-- `RouteQueryOptions` from `@/wayfinder`, an app-internal alias the package cannot resolve. Used
-  only as `route: { url: (options?: RouteQueryOptions) => string }`. Genericise it or accept the
-  shape structurally.
-- `DataTableSortEvent` from `primevue`, used in a single union. Inline the shape, or take the
-  optional peer above.
+- [ ] **Peer dependencies are package-wide; npm has no per-module notion.** Open, and it belongs
+      to the module that raises it: see `documentation/usedatatable.md`, which holds the choice
+      between an optional peer through `peerDependenciesMeta` and inlining the one type that
+      wants it.
 
 ## Settled decisions
 
@@ -426,11 +421,51 @@ Painful to change once published.
       Short version: the only worthwhile form of the fix is a hook the application installs, and
       the one consumer has no error reporter to install one from. The two `console.error` calls
       stay as they are. **Do not re-propose this** until there is somewhere for a fault to go.
-- [ ] **Missing surface — deferred.** `transform()`, `only()` / partial submit, `setError()`,
-      `clearErrors(...fields)`, `hasErrors`, `wasSuccessful`. All additive, so none of them
-      freeze the API; build one when a call site needs it. `setError()` shrank to sugar when the
-      storage collapsed — `form.errors.email = '…'` is now a first-class message, counted by
-      `any()` and returned by `all()` — and `hasErrors` is `any()` under another name.
+- [x] **`transform()`, partial submits and `wasSuccessful`.** Three of the six on the missing
+      surface list, built in one pass because the first two are the same question — what leaves
+      the form, as against what the form holds.
+      **`transform()` is a setting on the form and `only` is a submit option, and that split is
+      the decision.** A transform states how a form's fields map to its endpoint's shape, which is
+      the same on every submit it makes; a subset states what one request is for. A subset that
+      persisted would silently narrow the next full save, with nothing in the payload to say so —
+      and a one-shot `only()` is the same trap one branch away, since a call site that sets one and
+      returns before submitting leaves it for whatever submits next. As an option it has no
+      lifetime to get wrong, and it costs no reserved field name.
+      **Order in the payload pipeline is load-bearing.** `only` narrows before `transform`
+      rewrites, because `only` names the form's own fields and a rewrite is free to rename every
+      one of them; both run before the file scan, so a file a transform added asks for a multipart
+      body and a file on a field a partial submit left out no longer refuses a `get`. Both sit
+      inside the `try` that releases `_processing`, so a callback that throws cannot leave the form
+      unable to submit again.
+      **The callback cannot reach the fields.** It is handed the detached clone the submit already
+      makes, so editing it in place changes the payload and nothing else: the fields go on
+      rendering and `isDirty` goes on answering for the values the user can see. Typed
+      `(data: T) => Record<string, any>`. `T` is a small lie under `only`, which hands it fewer
+      keys than that; `Partial<T>` instead would make `data.name.toUpperCase()` a compile error at
+      every ordinary call site, which is the larger one.
+      **`only` is typed `(keyof T)[]`, so a misspelt field is a compile error**, and refused at
+      runtime too, for the call site that is not typechecked: sent as it stood, the payload would
+      go out missing exactly what it meant to send and nothing anywhere would name the key that
+      was wrong. An empty list is not that mistake — it says send nothing, and does.
+      **`wasSuccessful` clears as the next submit starts rather than when it lands,** so a message
+      bound to it comes down on the click instead of a round trip later. `reset()` clears it as
+      well — a form back at its initial values is not claiming a save — which is why the success
+      path sets it *after* the `resetAfterSuccess` branch that would otherwise wipe it on the way
+      past. A dropped submit leaves it alone, though nothing can observe that: a drop only happens
+      while a submit is in flight, and that one has already cleared it.
+      Four reserved names came with them — `transform`, `wasSuccessful`, `_transform` and
+      `_wasSuccessful` — all automatic, since the list is derived; the README's hand-written copy
+      needed the edit.
+      26 tests across `tests/Form/transform.test.ts`, `partial.test.ts` and
+      `was-successful.test.ts`, 25 failing first. The one that passed pins what must not move: a
+      partial submit leaves every field on the form where it was, which ignoring `only` entirely
+      also satisfies.
+- [ ] **Missing surface — deferred.** `setError()`, `clearErrors(...fields)`, `hasErrors`. All
+      additive, so none of them freeze the API; build one when a call site needs it. `setError()`
+      shrank to sugar when the storage collapsed — `form.errors.email = '…'` is now a first-class
+      message, counted by `any()` and returned by `all()` — and `hasErrors` is `any()` under
+      another name, so `clearErrors(...fields)` is the only one of the three that does something
+      the bag cannot already do: `clear()` is all or nothing.
       `cancel()` is not on this list; see the duplicate-submit decision above.
 - [x] **`FormRequest.inert()`.** A dropped submit runs no outcome handler, runs `onFinally`, and
       rejects its promise. Nothing reached the server, so there is no result to report;
@@ -483,19 +518,25 @@ Painful to change once published.
       thing in both repos. Dropped as app-only: `eslint-plugin-vue`, `better-tailwindcss`, the
       generated-file ignores, most browser globals. Two deliberate additions, both flagged in
       `eslint.config.js`:
-      - `@typescript-eslint/no-explicit-any` as a **warning**, 28, from 33. The escort config
-        does not enable typescript-eslint's recommended set at all, so this never fires there.
-        **The original framing — that the typing items would retire them — was wrong**, and
-        those items have now landed: they took 7 between them, and what is left is mostly not
-        debt. 22 are in `src/form/Form.ts` and 6 in the test client, which took two more when
-        it started recording the request config. Of the 22:
-        - **2 are deliberate and staying.** `DefaultResponse` and `FormError.data` — only a
-          call site knows what its own endpoints return.
+      - `@typescript-eslint/no-explicit-any` as a **warning**, 33 — the count it started at. The
+        escort config does not enable typescript-eslint's recommended set at all, so this never
+        fires there. **The original framing — that the typing items would retire them — was
+        wrong**: those items landed and took 7 between them, and the payload boundary has since
+        put 5 back. What is there is mostly not debt. 26 are in `src/form/Form.ts`, 6 in the
+        test client — which took two more when it started recording the request config — and 1 in
+        `tests/Form/partial.test.ts`, on the cast that reaches a runtime guard the types otherwise
+        make unreachable. Of the 26:
+        - **6 are deliberate and staying.** `DefaultResponse` and `FormError.data` — only a call
+          site knows what its own endpoints return — and the four on the payload boundary
+          (`transform`'s return, `_transform`, `narrowTo`'s parameter and return), which are the
+          same fact one step earlier: the body a form sends is the endpoint's shape, not the
+          form's.
         - **5 are the field-bag constraint**, `Record<string, any>`. `unknown` does not
           substitute: an `interface` without an index signature is not assignable to
           `Record<string, unknown>`, so `useForm<SomeInterface>(...)` would stop compiling.
-        - **6 are the `(this as any)[field]` splicing**, which is what putting fields on the
-          instance costs. They go only if that design does.
+        - **7 are the `(this as any)[field]` splicing** and the untyped bags it is walked into,
+          which is what putting fields on the instance costs. They go only if that design does.
+          (Counted as 6 here until the categories were added up against the linter.)
         - **8 are genuinely retireable** — `deepEqual`'s two parameters could be `unknown` with
           narrowing, and the handler table's payload plumbing could be typed against the
           outcome it belongs to. Worth its own item if the count is ever worth chasing.
