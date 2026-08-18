@@ -209,7 +209,7 @@ describe('a load that fails', () => {
 		expect(dt.dtLoading.value).toBe(false)
 	})
 
-	it('settles the promise it returns rather than rejecting it', async () => {
+	it('answers that it did not land, rather than rejecting', async () => {
 		const { route } = createRoute()
 		const { client } = createClient(async () => {
 			throw new Error('Network Error')
@@ -223,9 +223,10 @@ describe('a load that fails', () => {
 			}
 		}, 'id', { client })
 
-		// A rejection here reaches no call site — none of them are handed the promise — so it
-		// would only ever surface as an unhandled rejection somewhere else in the application.
-		await expect(dt.loadData()).resolves.toBeUndefined()
+		// A rejection here reaches no call site — most of them drop the promise — so it would
+		// only ever surface as an unhandled rejection somewhere else in the application. The
+		// answer is a value instead, which is what lets a caller undo what it did to ask.
+		await expect(dt.loadData()).resolves.toBe(false)
 	})
 })
 

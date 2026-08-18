@@ -409,12 +409,18 @@ Every one of these is readonly — the composable writes them, the template read
 | `dtNumRows`      | `Ref<number>`           | The page size the next request will use |
 | `dtParams`       | `Record<string, any>`   | The live query parameters               |
 | `dtExtra`        | `Ref<object>`           | Whatever the envelope carried beside the page |
+| `dtAppending`    | `Ref<boolean>`          | Whether the load in flight is adding rather than replacing |
+| `dtHasMore`      | `Ref<boolean>`          | Whether there are rows left to fetch    |
+
+`loadMoreTrigger` comes back too, and is the one thing here that is *not* readonly: it is a
+template ref for the element at the end of the list.
 
 ### Methods
 
 | Name                   | Signature                              | What it does                                     |
 |------------------------|----------------------------------------|--------------------------------------------------|
-| `loadData`             | `() => Promise<void>`                  | Fetch again with the current parameters          |
+| `loadData`             | `(append?) => Promise<boolean>`        | Fetch again with the current parameters; answers whether it landed |
+| `loadMore`             | `() => Promise<void>`                  | Fetch the next page and add it to the rows       |
 | `change`               | `(event) => void`                      | Apply a page, sort or filter event, then fetch   |
 | `setFilters`           | `(filters) => void`                    | Write filters into the parameters without fetching |
 | `changeRowAt`          | `(index, data, animate?) => void`      | Merge fields into one row, marking it by default |
@@ -502,10 +508,55 @@ the previous value would go on being sent.
 `setFilters` does the same without fetching, for seeding defaults during setup — going through
 `change` there would fire a second request before the first has landed.
 
-### Not here yet
+### Infinite scroll
 
-Infinite scroll — `loadMore`, an appending load, and the observer behind them — is the next piece
-of this module and is not in it today.
+Turn it on with `infiniteScroll`, and bind `loadMoreTrigger` to an element at the end of the
+list. When that element comes on screen the next page is fetched and added to the rows already
+there.
+
+```vue
+<script setup>
+const {
+	dtData, dtLoading, dtAppending, dtHasMore, loadMoreTrigger
+} = useDatatable(index, { infiniteScroll: true }, 'id')
+</script>
+
+<template>
+	<article v-for="row in dtData" :key="row.id">{{ row.title }}</article>
+
+	<div v-if="dtHasMore" ref="loadMoreTrigger" class="h-20">
+		<Spinner v-if="dtLoading && dtAppending" />
+	</div>
+</template>
+```
+
+Destructured like that, the template unwraps each ref for you and `ref="loadMoreTrigger"` binds
+the element to the one that is writable.
+
+`infiniteScroll` is a setting rather than a query parameter, so — like `initial` — it is held out
+of the URL.
+
+**`dtAppending` is what tells the two kinds of load apart.** Both raise `dtLoading`: one is
+fetching the next page, where the rows on screen are still right and a spinner belongs under
+them; the other is a filter or a sort, where the rows are about to be replaced and a skeleton is
+the honest thing to show.
+
+The list keeps filling while the sentinel is on screen, so a first page too short to reach the
+bottom of the window fetches the next one immediately rather than stalling until the reader
+scrolls. It stops when the count is reached, and also when a page comes back empty — the total
+was taken by an earlier query, and a row deleted since would otherwise leave a target that can
+never be reached and a request that repeats forever.
+
+Watch the sentinel through the ref rather than fetching it once at mount, which the example above
+does by keeping the `v-if`: the element is destroyed and rebuilt as the list completes and grows
+again, and each new one is picked up.
+
+A page that fails puts the page number back — a page silently skipped leaves a gap in the middle
+of a list with no way to notice one — and stops the automatic fetching rather than retrying as
+fast as the loading flag clears. Scrolling away and back asks again.
+
+Infinite scroll needs `meta.total` in the response. Without it there is no count to compare
+against, and the list ends after its first page.
 
 ## Development
 

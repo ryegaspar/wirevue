@@ -1,6 +1,7 @@
 import {
 	type UnwrapRef, getCurrentInstance, onMounted,
-	reactive, readonly, ref
+	onUnmounted, reactive, readonly,
+	ref, watch
 } from 'vue'
 import axios, { type AxiosInstance } from 'axios'
 
@@ -14,7 +15,7 @@ export interface DataRow {
 
 /**
  * Everything handed to the composable that is not a row: the query parameters the first request
- * starts from, plus `initial`, which is held back from the query string.
+ * starts from, plus `initial` and `infiniteScroll`, which are held back from the query string.
  */
 export type DataTableArgs = Record<string, any>
 
@@ -101,16 +102,26 @@ function useDatatable<T extends DataRow = DataRow>(
 	identity: keyof T,
 	options: DataTableOptions = {}
 ) {
-	// Held out of dtParams below: everything else in `args` becomes a query parameter, and a
-	// seeded page is state the server already answered with, not a question to ask it. The same
-	// destructure is why `initial` can never reach the URL.
+	/*
+	 * Held out of dtParams below, because everything else in `args` becomes a query parameter and
+	 * neither of these is one: a seeded page is state the server already answered with, and
+	 * infinite scroll is how this table behaves rather than something to ask the server about.
+	 * The same destructure is why neither can reach the URL.
+	 */
 	const {
-		initial, ...params
-	} = args as DataTableArgs & { initial?: SeededPage<T> }
+		initial, infiniteScroll, ...params
+	} = args as DataTableArgs & { initial?: SeededPage<T>, infiniteScroll?: boolean }
 
 	const client = options.client ?? axios
 
 	const dtLoading = ref(false)
+	/*
+	 * Whether the load in flight is adding to the list rather than replacing it. It lets a call
+	 * site tell "fetching the next page" — keep the rows, show a spinner under them — apart from
+	 * "the filters changed", where the rows on screen are about to be the wrong ones and a
+	 * skeleton is the honest thing to show. Both raise dtLoading.
+	 */
+	const dtAppending = ref(false)
 	const dtTotalRecords = ref<number | null>(initial?.total ?? null)
 	const dtNumRows = ref(initial?.per_page ?? 25)
 	const dtParams = reactive({
@@ -123,6 +134,11 @@ function useDatatable<T extends DataRow = DataRow>(
 	const updatedRows = ref<Set<T[keyof T]>>(new Set())
 	const flashingRows = ref<Map<T[keyof T], RowEffectSeverity>>(new Map())
 	const removingRows = ref<Set<T[keyof T]>>(new Set())
+	// A seeded page that already holds everything there is has nothing further to fetch; with no
+	// page loaded yet there is no count to reason from, so the first load is what decides.
+	const dtHasMore = ref(initial ? initial.data.length < initial.total : true)
+	/** Bound to the element at the end of the list, whose arrival on screen asks for more rows. */
+	const loadMoreTrigger = ref<HTMLElement | null>(null)
 
 	/*
 	 * Every load takes the next ticket, and only the newest one is allowed to write what it
@@ -132,6 +148,18 @@ function useDatatable<T extends DataRow = DataRow>(
 	 * dtParams describing a query whose result is not on screen.
 	 */
 	let latestRequest = 0
+
+	/** Whether the sentinel is on screen, which is a fact about the viewport and not state. */
+	let sentinelShowing = false
+	/*
+	 * Whether the last request came back at all. Set where the failure happens rather than once
+	 * the promise chain has finished, because the loading flag falls in the same chain: the
+	 * watcher that keeps the list filling runs off that flag, so a failure noticed any later is
+	 * noticed after it has already asked for the next page — which against an endpoint that is
+	 * down is a request every time the flag clears, with no pause anywhere in it.
+	 */
+	let lastLoadLanded = true
+	let observer: IntersectionObserver | null = null
 
 	function loadOnMount(): void {
 		// A seeded table is already showing its first page. Loading here would fetch the same
@@ -150,10 +178,67 @@ function useDatatable<T extends DataRow = DataRow>(
 		loadOnMount()
 	}
 
-	function loadData(): Promise<void> {
+	// Not on a server-rendering pass, where there is no observer to construct and nothing to
+	// scroll: the first page is rendered into the markup and the browser takes it from there.
+	if (infiniteScroll && typeof IntersectionObserver !== 'undefined') {
+		/*
+		 * Watched rather than observed once at mount. The sentinel is routinely not the element
+		 * it was: it sits behind a `v-if` on there being more to load, so it is destroyed and
+		 * rebuilt every time the list completes and then grows again, and an observer holding
+		 * the first one goes on watching a node that has left the document — scrolling to the
+		 * end of the list then loads nothing, with nothing to say why.
+		 */
+		watch(loadMoreTrigger, element => {
+			observer?.disconnect()
+
+			if (!element) return
+
+			observer = new IntersectionObserver(entries => {
+				sentinelShowing = entries[0].isIntersecting
+
+				if (!sentinelShowing) return
+
+				// A reader who scrolled away and came back is asking again, which is the one
+				// thing that lifts the stop a failed page put in place.
+				lastLoadLanded = true
+
+				loadMore()
+			}, { threshold: 0.1 })
+
+			observer.observe(element)
+		}, { immediate: true })
+
+		/*
+		 * A page that does not fill the viewport leaves the sentinel on screen, and the observer
+		 * reports an arrival rather than a state — it has already fired and will not fire again
+		 * without the element moving. Without this the list stops one page in, on exactly the
+		 * screens with room for more.
+		 */
+		watch([
+			dtLoading, dtHasMore
+		], ([
+			loading, hasMore
+		]) => {
+			if (lastLoadLanded && !loading && hasMore && sentinelShowing) {
+				loadMore()
+			}
+		})
+
+		if (getCurrentInstance()) {
+			onUnmounted(() => observer?.disconnect())
+		}
+	}
+
+	/**
+	 * Fetches with the parameters as they stand. Appending keeps the rows already on screen and
+	 * adds to them; replacing swaps them. Answers whether the response landed, which is what lets
+	 * a caller that moved the page number forward put it back if it did not.
+	 */
+	function loadData(append = false): Promise<boolean> {
 		const ticket = ++latestRequest
 
 		dtLoading.value = true
+		dtAppending.value = append
 
 		return client.get(route.url({ mergeQuery: dtParams }))
 			/*
@@ -163,29 +248,83 @@ function useDatatable<T extends DataRow = DataRow>(
 			 * host application whose axios interceptors have already had their say about the
 			 * status. The rows stay as they were.
 			 */
-			.catch(() => null)
-			.then((response: any) => {
-				if (response === null || ticket !== latestRequest) return
+			.catch(() => {
+				lastLoadLanded = false
 
-				dtData.value = response.data.data
+				return null
+			})
+			.then((response: any) => {
+				if (response === null || ticket !== latestRequest) return false
+
+				lastLoadLanded = true
+
+				const rows = response.data.data
+
+				if (append) {
+					dtData.value.push(...rows)
+				} else {
+					dtData.value = rows
+				}
+
 				// An endpoint that is not paginated answers without `meta`. Reading through it
 				// blind sets the total to undefined, which a pager turns into a page count of
 				// NaN rather than into no pager at all.
 				dtTotalRecords.value = response.data.meta?.total ?? null
+
+				/*
+				 * A page that came back empty ends the list whatever the total says. The count
+				 * was taken by a different query a moment earlier, so a row deleted in between
+				 * leaves a total that can never be reached — and with the sentinel still on
+				 * screen, asking again for a page that will keep coming back empty is a loop
+				 * against the server rather than a table that finishes loading.
+				 */
+				dtHasMore.value = rows.length > 0
+					&& dtData.value.length < (dtTotalRecords.value ?? 0)
 
 				const {
 					data: _data, meta: _meta, links: _links, ...extra
 				} = response.data
 
 				dtExtra.value = extra
+
+				return true
 			})
 			.finally(() => {
-				// A superseded request must not clear the flag: the load that replaced it is
+				// A superseded request must not clear the flags: the load that replaced it is
 				// still running, and the table would stop saying so mid-flight.
 				if (ticket === latestRequest) {
 					dtLoading.value = false
+					dtAppending.value = false
 				}
 			})
+	}
+
+	/**
+	 * Asks for the page after the one showing and adds it to the list. Does nothing while a load
+	 * is in flight or once the list is complete — the sentinel can report itself on screen more
+	 * than once for a single arrival, and each of those would otherwise be another page.
+	 */
+	function loadMore(): Promise<void> {
+		if (dtLoading.value || !dtHasMore.value) return Promise.resolve()
+
+		const previous = dtParams.page ?? 1
+
+		dtParams.page = previous + 1
+
+		return loadData(true).then(landed => {
+			/*
+			 * The page number goes back where it was. Left forward, the page nobody received is
+			 * skipped: the next attempt asks for the one after it, and the rows in between are
+			 * missing from a list that has no way to notice a gap in the middle of itself.
+			 *
+			 * Only if nothing else has moved it in the meantime. A filter change that superseded
+			 * this request has already set its own page, and putting this one back would send
+			 * that query to page two.
+			 */
+			if (!landed && dtParams.page === previous + 1) {
+				dtParams.page = previous
+			}
+		})
 	}
 
 	function change(event: DataTableChangeEvent): void {
@@ -363,15 +502,20 @@ function useDatatable<T extends DataRow = DataRow>(
 
 	return {
 		dtLoading: readonly(dtLoading),
+		dtAppending: readonly(dtAppending),
 		dtTotalRecords: readonly(dtTotalRecords),
 		dtNumRows: readonly(dtNumRows),
 		dtParams: readonly(dtParams),
 		dtData: readonly(dtData),
 		dtExtra: readonly(dtExtra),
+		dtHasMore: readonly(dtHasMore),
+		// Written by the template it is bound to, so this one is not readonly.
+		loadMoreTrigger,
 		rowEffectClass,
 		/** The name `rowEffectClass` was introduced under, kept so both read the same way. */
 		dtAnimatedRowClass: rowEffectClass,
 		loadData,
+		loadMore,
 		change,
 		setFilters,
 		changeRowAt,

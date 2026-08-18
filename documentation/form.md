@@ -41,10 +41,10 @@ down for now lives there with the condition that would bring it back, so it does
 to be filled the next time someone works through this file. The `console.error` hook is the first
 entry: it was built, and reverted for having no call site.
 
-**`useDatatable` has its own page, `documentation/usedatatable.md`.** Its first part has landed
-as `wirevue/datatable` — everything the composable does that needs no DOM — and infinite scroll
-is what is left. The peer-dependency question it raised is closed there, by inlining rather than
-declaring; what stays here is the layout it lands in, which is settled and package-wide.
+**`useDatatable` has its own page, `documentation/usedatatable.md`, and it is extracted.** All of
+it, infinite scroll included, is published as `wirevue/datatable`; `useFilters` is what is left
+there. The peer-dependency question it raised is closed by inlining rather than declaring; what
+stays here is the layout it lands in, which is settled and package-wide.
 
 **Next here.** Both shape decisions have landed — reserved names and nested error keys — so
 nothing left below is one. What remains, none of it blocking, in rough order of cheapness:
@@ -52,9 +52,8 @@ nothing left below is one. What remains, none of it blocking, in rough order of 
 - The rest of the deferred surface — `setError()`, `clearErrors(...fields)` and `hasErrors`, all
   three of them sugar over what the error bag already does — when a call site asks for one.
   `transform()`, `only` and `wasSuccessful` have landed; see the API section.
-- Finishing `useDatatable`, in `documentation/usedatatable.md`. Its first part is in; infinite
-  scroll and `useFilters` are what remain. Nothing left in the form module is cheaper before a
-  publish than after.
+- Extracting `useFilters` as a third module, in `documentation/usedatatable.md`. `useDatatable`
+  itself is done. Nothing left in the form module is cheaper before a publish than after.
 
 ## Package scope
 
