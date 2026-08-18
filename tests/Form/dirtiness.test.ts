@@ -79,6 +79,31 @@ describe('a NaN field', () => {
 	})
 })
 
+/**
+ * A `Date` carries its value where the structural walk cannot see it — it has no own enumerable
+ * keys — so a comparison that only asks whether *both* sides are dates falls through to that walk
+ * and finds two empty key lists, which is how a date and a bare object come to read as equal.
+ */
+describe('a date against something that is not one', () => {
+	it('is dirty once the date is replaced by a plain object', () => {
+		const { client } = createClient()
+		const form = useForm({ when: new Date('2020-01-02') }, { client })
+
+		form.when = {} as unknown as Date
+
+		expect(form.isDirty).toBe(true)
+	})
+
+	it('is dirty once a plain object is replaced by a date', () => {
+		const { client } = createClient()
+		const form = useForm({ when: {} }, { client })
+
+		form.when = new Date('2020-01-02') as unknown as object
+
+		expect(form.isDirty).toBe(true)
+	})
+})
+
 describe('an array against an object', () => {
 	it('does not mistake an object with index keys for the array it replaced', () => {
 		const { client } = createClient()

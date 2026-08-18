@@ -146,6 +146,67 @@ takes what was submitted as the new baseline. `dataOverrides` is merged over the
 one request. An option set to `undefined` means "not specified", so forwarding an optional
 variable leaves the default in place.
 
+Two further options, `forceFormData` and `onUploadProgress`, belong to file uploads and are
+covered below.
+
+### File uploads
+
+Put a `File` on a field and submit as usual. A file anywhere in the payload — on a field, in an
+array, nested inside an object — sends the body as `multipart/form-data` instead of JSON, and
+axios does the encoding: nested fields arrive as `a[b]`, arrays as `a[]`, dates as ISO strings.
+
+```vue
+<input type="file" @change="form.photo = $event.target.files[0]">
+```
+
+```js
+form.put(`/people/${id}`)   // sent as POST with _method=put, see below
+	.onSuccess(() => toast('Saved'))
+```
+
+Four things happen that are worth knowing about:
+
+- **A `put` or `patch` carrying a file goes out as a `POST` with `_method` in the body.** PHP
+  fills `$_POST` and `$_FILES` from the body of a POST and of nothing else, so a multipart `PUT`
+  reaches Laravel with every field empty. Laravel reads `_method` and routes it as the verb you
+  asked for. A `put` with no file is left alone — a JSON body parses on any verb.
+- **A null field is sent as an empty string.** axios drops nulls from a multipart body entirely,
+  which would make "clear my bio" silently keep it. Laravel's `ConvertEmptyStringsToNull`
+  middleware turns the empty string back into a null on arrival, so the submit means the same
+  thing either way.
+- **`get` and `delete` refuse a file** rather than serialising one into a query string, which has
+  nowhere to put it. The submit throws, naming the fields that hold one.
+- **A file field's dirtiness is decided by what the file is** — its name, size, type and
+  modification date — because the baseline holds a clone rather than the same object. Choosing a
+  different file marks the form dirty; choosing the same one again does not.
+
+`forceFormData: true` sends a multipart body with no file in the payload, for an endpoint that
+expects one either way:
+
+```js
+form.post('/people', { forceFormData: true })
+```
+
+#### Progress
+
+`form.progress` is `null` unless a multipart submit is in flight, and 0 to 100 while one is:
+
+```vue
+<progress v-if="form.progress !== null" :value="form.progress" max="100" />
+```
+
+Only a multipart submit moves it. A JSON body is gone in a single chunk, and a bar that flashed
+0 to 100 on every ordinary submit would be reporting nothing. For the bytes themselves, pass
+`onUploadProgress` and receive axios's own event:
+
+```js
+form.post('/people', { onUploadProgress: e => console.log(e.loaded, e.total) })
+```
+
+Uploads are a browser feature here. In Node — an SSR pass, a test outside a browser environment —
+axios builds its multipart body with the `form-data` package, which takes streams and buffers
+rather than web `File`s, and rejects one.
+
 ### Errors
 
 ```js
@@ -219,10 +280,10 @@ collision rather than letting it through:
 
 The names it refuses, which are every member of the form and of its error bag:
 
-`data`, `defaultData`, `initialData`, `rawData`, `errors`, `processing`, `isDirty`, `reset`,
-`setInitialData`, `setCurrentDataAsInitial`, `submit`, `get`, `post`, `put`, `patch`, `delete`,
-`record`, `clear`, `first`, `any`, `all`, `constructor`, and the internals `_client`,
-`_processing` and `_dirtyMemo`.
+`data`, `defaultData`, `initialData`, `rawData`, `errors`, `processing`, `progress`, `isDirty`,
+`reset`, `setInitialData`, `setCurrentDataAsInitial`, `submit`, `bodyConfig`, `get`, `post`,
+`put`, `patch`, `delete`, `record`, `clear`, `first`, `any`, `all`, `constructor`, and the
+internals `_client`, `_processing`, `_dirtyMemo` and `_progress`.
 
 The error bag's names are in there because Laravel keys its messages by field name and the bag
 stores each message as a property under that key, so a field named `clear` would leave

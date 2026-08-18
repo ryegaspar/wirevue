@@ -1,6 +1,6 @@
 import Errors, { type ErrorsFor } from './Errors'
 import axios, {
-	type AxiosInstance, type AxiosResponse
+	type AxiosInstance, type AxiosProgressEvent, type AxiosRequestConfig, type AxiosResponse
 } from 'axios'
 import {
 	computed, reactive, toRaw
@@ -19,7 +19,15 @@ type DefaultResponse = any
 
 interface SubmitOptions<T = any> {
 	resetAfterSuccess?: boolean;
-	dataOverrides?: Partial<T> | null
+	dataOverrides?: Partial<T> | null;
+	/**
+	 * Send a multipart body even with no file in the payload. For an endpoint that only ever
+	 * reads one — a form whose file field is optional would otherwise change content type
+	 * depending on whether the user picked anything.
+	 */
+	forceFormData?: boolean;
+	/** The raw axios event, for a call site that needs bytes rather than {@link Form.progress}. */
+	onUploadProgress?: ((event: AxiosProgressEvent) => void) | null
 }
 
 export interface FormOptions {
@@ -55,7 +63,11 @@ const submitDefaults: Required<SubmitOptions> = {
 	// The form keeps its values. Call sites here repopulate on open rather than on close,
 	// and clearing the fields while a dialog is still animating shut reads as a glitch.
 	resetAfterSuccess: false,
-	dataOverrides: null
+	dataOverrides: null,
+	// A file in the payload asks for this on its own; the option is for the endpoint that
+	// expects multipart whether or not one was chosen.
+	forceFormData: false,
+	onUploadProgress: null
 }
 
 /**
@@ -83,6 +95,71 @@ function isFieldErrors(errors: unknown): errors is Record<string, unknown> {
 		&& errors !== null
 		&& !Array.isArray(errors)
 		&& Object.keys(errors).length > 0
+}
+
+/**
+ * A file, or anything else with bytes rather than properties. `File` extends `Blob`, so one test
+ * covers both, and the guard in front of it is what keeps the package importable where neither
+ * exists — a server-rendered pass has no `Blob` and no file to find either.
+ */
+function isFileLike(value: unknown): value is Blob {
+	return typeof Blob !== 'undefined' && value instanceof Blob
+}
+
+/**
+ * Whether a value holds a file anywhere inside it, a file field being what a JSON body cannot
+ * carry. `seen` stops a field that refers back to itself from recursing forever; a value already
+ * being examined can hold nothing this walk will not reach by another route.
+ */
+function containsFile(value: unknown, seen: Set<object> = new Set()): boolean {
+	if (isFileLike(value)) return true
+
+	if (typeof value !== 'object' || value === null || seen.has(value)) return false
+
+	seen.add(value)
+
+	return Object.values(value).some(entry => containsFile(entry, seen))
+}
+
+/** The fields holding a file, named so a refusal can say which ones they were. */
+function fileFields(data: Record<string, unknown>): string[] {
+	return Object.keys(data).filter(field => containsFile(data[field]))
+}
+
+/**
+ * The payload with every null rendered as an empty string, for a multipart body only.
+ *
+ * axios drops a null before its serializer sees it, so a field the user cleared would arrive
+ * absent rather than empty and an update meaning "remove my bio" would silently keep it. An empty
+ * string is what a browser's own form sends for a cleared input, and what Laravel's
+ * `ConvertEmptyStringsToNull` middleware turns back into a null on arrival — so the same submit
+ * means the same thing whether it went as JSON or as multipart. Inside an array it matters twice
+ * over: a dropped entry shifts every one after it down an index.
+ *
+ * Files are returned untouched. Rebuilt from their entries they would come apart, having bytes
+ * and no properties. A value already being rewritten is returned as it is, leaving the cycle for
+ * axios to refuse with a message that names it.
+ */
+function withNullsAsEmpty<V>(value: V, seen: Set<object> = new Set()): V {
+	if (value === null) return '' as V
+
+	if (typeof value !== 'object' || isFileLike(value) || value instanceof Date) return value
+
+	if (seen.has(value)) return value
+
+	seen.add(value)
+
+	if (Array.isArray(value)) {
+		return value.map(entry => withNullsAsEmpty(entry, seen)) as V
+	}
+
+	return Object.fromEntries(
+		Object.entries(value).map(([
+			key, entry
+		]) => [
+			key, withNullsAsEmpty(entry, seen)
+		])
+	) as V
 }
 
 /**
@@ -349,8 +426,31 @@ function deepEqual(obj1: any, obj2: any, seen: Map<object, object> = new Map()):
 	// and left permanently dirty.
 	if (Object.is(obj1, obj2)) return true
 
-	if (obj1 instanceof Date && obj2 instanceof Date) {
-		return obj1.getTime() === obj2.getTime()
+	// Either side being one decides the comparison, rather than only both: with no own
+	// enumerable keys of its own a `Date` would otherwise reach the key walk below and compare
+	// equal to any other keyless object, `{}` included.
+	if (obj1 instanceof Date || obj2 instanceof Date) {
+		return obj1 instanceof Date && obj2 instanceof Date && obj1.getTime() === obj2.getTime()
+	}
+
+	// Two files are the same file when they describe the same bytes. Identity is no answer: the
+	// baseline holds a clone of whatever the field held, never that same object, so comparing by
+	// reference would leave every file field dirty from the moment it was snapshotted. Neither is
+	// the walk below, which reads any two files as equal — they have bytes, not keys — so
+	// choosing a different file would never mark the form dirty at all.
+	if (isFileLike(obj1) || isFileLike(obj2)) {
+		if (!isFileLike(obj1) || !isFileLike(obj2)) return false
+
+		const [
+			named1, named2
+		] = [
+			obj1 as Partial<File>, obj2 as Partial<File>
+		]
+
+		return obj1.size === obj2.size
+			&& obj1.type === obj2.type
+			&& named1.name === named2.name
+			&& named1.lastModified === named2.lastModified
 	}
 
 	if (typeof obj1 !== 'object' || obj1 === null || typeof obj2 !== 'object' || obj2 === null) {
@@ -524,8 +624,20 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	 */
 	private _dirtyMemo: (() => boolean) | null = null
 
+	/** Null unless a multipart submit is in flight: see {@link Form.progress}. */
+	private _progress: number | null = null
+
 	get processing(): boolean {
 		return this._processing
+	}
+
+	/**
+	 * How much of a multipart body has been sent, 0 to 100, and null whenever one is not in
+	 * flight. Only a multipart submit moves it — a JSON body is gone in one chunk, and a bar
+	 * that flashed 0 to 100 on every ordinary submit would be reporting nothing.
+	 */
+	get progress(): number | null {
+		return this._progress
 	}
 
 	/**
@@ -589,6 +701,42 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 	}
 
 	/**
+	 * The config for the three verbs that take a body. Progress is watched only where there is
+	 * something to watch: a `get` and a `delete` send no body, and asking axios to report on one
+	 * they do not have would put a key in the config object that only the payload belongs in.
+	 */
+	private bodyConfig(
+		headers: Record<string, string>,
+		multipart: boolean,
+		config: Required<SubmitOptions<T>>
+	): AxiosRequestConfig {
+		if (!multipart && !config.onUploadProgress) {
+			return { headers }
+		}
+
+		if (multipart) {
+			// Set before the first event arrives, so a bar bound to `progress` appears with the
+			// upload rather than at whatever fraction the connection first reports.
+			this._progress = 0
+		}
+
+		return {
+			headers,
+			onUploadProgress: (event: AxiosProgressEvent) => {
+				if (multipart) {
+					// `total` is absent when the body's length is not known ahead of time,
+					// which leaves the fraction with nothing to be a fraction of.
+					this._progress = event.total
+						? Math.round((event.loaded * 100) / event.total)
+						: 0
+				}
+
+				config.onUploadProgress?.(event)
+			}
+		}
+	}
+
+	/**
 	 * Sends the form and hands back a {@link FormRequest} to hang the outcome handlers on.
 	 * A submit made while one is already in flight is dropped rather than queued, so a
 	 * double-click cannot fire two requests or let the second one's `errors.clear()` wipe
@@ -620,11 +768,34 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 		this._processing = true
 
 		let submitData: Record<string, any>
+		let multipart: boolean
 
 		try {
 			submitData = {
 				...snapshot(this.rawData()),
 				...config.dataOverrides
+			}
+
+			const files = fileFields(submitData)
+
+			multipart = config.forceFormData || files.length > 0
+
+			if (multipart && (action === 'get' || action === 'delete')) {
+				const asked = files.length > 1
+					? `the fields ${files.join(', ')} hold a file`
+					: files.length > 0
+						? `the field ${files[0]} holds a file`
+						: 'forceFormData was set'
+
+				throw new Error(
+					`[Form] A ${action} carries its fields in the query string, which has nowhere `
+					+ `to put a file and no encoding that would survive one, but ${asked}. Send `
+					+ `it with post, put or patch instead.`
+				)
+			}
+
+			if (multipart) {
+				submitData = withNullsAsEmpty(submitData)
 			}
 		} catch (e) {
 			// Nothing has been sent, so there is no `.finally()` coming to release the flag.
@@ -635,18 +806,39 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 			throw e
 		}
 
+		const headers: Record<string, string> = { ...laravelHeaders }
+
+		// The verb actually sent. PHP fills `$_POST` and `$_FILES` from the body of a POST and
+		// of nothing else, so a multipart PUT or PATCH reaches Laravel with every field empty —
+		// no error, no files, and a validator failing on what the browser plainly sent. Naming
+		// the real verb in the body is the way round it that Laravel's own form helper uses.
+		let verb: HttpAction = action
+
+		if (multipart) {
+			// What axios reads to build the `FormData` itself, out of the same plain object a
+			// JSON submit hands over: nested fields become `a[b]`, arrays `a[]`, dates ISO
+			// strings, and files are passed through. It then drops this header again so the
+			// browser can set the one carrying the boundary, which only it knows.
+			headers['Content-Type'] = 'multipart/form-data'
+
+			if (action === 'put' || action === 'patch') {
+				submitData._method = action
+				verb = 'post'
+			}
+		}
+
 		// `get` and `delete` take a request config where the other three take a body, so the
 		// fields go under `params` for those two. Handed over bare they are read as
 		// configuration instead: nothing reaches the server, and a field named `url`,
 		// `baseURL`, `headers` or `timeout` quietly redirects or rewrites the request.
-		// Typed on the result rather than as a type argument on the call: `action` is still a
+		// Typed on the result rather than as a type argument on the call: `verb` is still a
 		// union here, so the callee is a union of signatures and TypeScript will not take one.
-		const sent: Promise<AxiosResponse<R>> = action === 'get' || action === 'delete'
-			? this._client[action](route, {
+		const sent: Promise<AxiosResponse<R>> = verb === 'get' || verb === 'delete'
+			? this._client[verb](route, {
 				params: submitData,
-				headers: { ...laravelHeaders }
+				headers
 			})
-			: this._client[action](route, submitData, { headers: { ...laravelHeaders } })
+			: this._client[verb](route, submitData, this.bodyConfig(headers, multipart, config))
 
 		const request: Promise<R> = sent
 			.then((response: AxiosResponse<R>) => {
@@ -678,6 +870,7 @@ export class Form<T extends Record<string, any> = Record<string, any>>{
 			// `processing` is already released by the time one of them opens a dialog.
 			.finally(() => {
 				this._processing = false
+				this._progress = null
 			})
 
 		return new FormRequest<R>(request)

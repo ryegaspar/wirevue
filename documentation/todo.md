@@ -18,7 +18,7 @@ naming the symbol when writing new ones.
 ## Where this stands
 
 **The bug list is clear** — all ten, including the empty-field bag that the fixes themselves
-turned up. `npm test` (114 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
+turned up. `npm test` (142 tests), `npm run lint` and `npm run typecheck` all pass. Lint prints
 28 `no-explicit-any` warnings deliberately; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
@@ -44,8 +44,9 @@ entry: it was built, and reverted for having no call site.
 **Next here.** Both shape decisions have landed — reserved names and nested error keys — so
 nothing left below is one. What remains, none of it blocking, in rough order of cheapness:
 
-- `FormData` and the deferred surface. Both larger, both additive.
+- The deferred surface, when a call site asks for a piece of it.
 - Extracting `useDatatable`, which brings the optional-peer question in "Package scope" with it.
+  With `FormData` landed, nothing left in the form module is cheaper before a publish than after.
 
 ## Package scope
 
@@ -193,10 +194,12 @@ and the app switches to consuming the package rather than keeping its copy. Two 
       `Object.hasOwn` replaced `keys2.includes` on the way past, which drops the key walk from
       quadratic — it runs on every re-render.
       **What this did not fix:** anything with no own enumerable keys still compares *equal* to
-      anything else in the same position, because both sides yield `[]`. So a `Map`, a `Set` or
-      a swapped `File` field reads as permanently clean. Left deliberately: reference equality
-      would flip them to permanently *dirty* instead, since `structuredClone` gives the baseline
-      its own copy, and picking the right answer for `File` is part of the `FormData` item.
+      anything else in the same position, because both sides yield `[]`. A `Map` and a `Set` are
+      what is left of that — `File` and `Date` are now answered by branches of their own, added
+      with the `FormData` item, which also settled the `File` half this note used to defer. The
+      same trap remains for anything else keyless: reference equality would flip it to permanently
+      *dirty* instead, since `structuredClone` gives the baseline its own copy, so the answer has
+      to be a branch that knows what the value is.
 - [x] **Options with `undefined` values override the defaults.** Fixed by a `defined()` filter
       applied before the spread, so an option set to `undefined` means "not specified" — which
       is what forwarding an optional variable from a call site produces.
@@ -214,14 +217,58 @@ and the app switches to consuming the package rather than keeping its copy. Two 
 
 Painful to change once published.
 
-- [ ] **`FormData` / file upload support.** Half-unblocked: `structuredClone` carries `File`
-      and `Blob` through intact, where the JSON round trip flattened them to `{}`. What is
-      still missing is the encoding — detecting file fields, building `FormData` instead of a
-      JSON body, the `_method` spoofing path for `PUT`/`PATCH` with files, and
-      `onUploadProgress` exposed. Carries the dirtiness question with it: two `File`s compare
-      equal to each other today (no own enumerable keys), so choosing a file never marks the
-      form dirty, and comparing by reference instead would make any file field permanently
-      dirty. See the `deepEqual` item.
+- [x] **`FormData` / file upload support.** A file anywhere in the payload — a field, an array,
+      nested in an object — sends the body as multipart. `forceFormData` asks for one without a
+      file, for an endpoint that expects multipart either way.
+      **The package does not encode anything, and that is the finding.** axios's default
+      `transformRequest` already builds the `FormData` from a plain object when the request
+      config carries `Content-Type: multipart/form-data`, and `resolveConfig` then drops that
+      header so the browser can set the one with the boundary. So the module decides *when* to
+      ask, and hands over the same object a JSON submit would.
+      **Verified end to end rather than assumed**, against a real `node:http` server: the body
+      came back as `tags[]` repeated, `nested[line2]`, an ISO date, a file part with its filename
+      and content type, and `_method=put`, under a boundary content type. That is also how the
+      one Node limitation surfaced — see below.
+      **`null` had to be handled here, and only here.** axios drops a null in `build()`, *before*
+      the visitor runs, so a custom serializer cannot rescue one: a field the user cleared would
+      arrive absent and an update meaning "remove my bio" would silently keep it. The payload
+      goes through a pre-pass rendering nulls as `''`, which is what a browser's own form sends
+      and what Laravel's `ConvertEmptyStringsToNull` turns back into a null — so JSON and
+      multipart submits mean the same thing. Inside an array it matters twice over: a dropped
+      entry shifts every one after it down an index.
+      **`_method` spoofing, only when the body is multipart.** PHP fills `$_POST` and `$_FILES`
+      from the body of a POST alone, so a multipart `PUT` reaches Laravel with every field empty —
+      no error, just a validator failing on what the browser plainly sent. A `put` with no file
+      is untouched, since a JSON body parses on any verb. A form with a field named `_method`
+      would have it overwritten on a multipart update; it is not a reserved name, because it is
+      not a member of either class.
+      **`get` and `delete` refuse a file** rather than serialising one into a query string, and
+      the throw names the fields holding one. The release of `_processing` on the way out is the
+      same path the snapshot throw already used.
+      **Progress is a reactive `form.progress`,** null unless a multipart submit is in flight and
+      0–100 while one is, with `onUploadProgress` as the passthrough for a call site that wants
+      axios's own event. Only a multipart submit moves it: a JSON body goes in one chunk, and a
+      bar flashing 0 to 100 on every ordinary submit reports nothing. Three new reserved names
+      came with it — `progress`, `_progress` and `bodyConfig` — all derived, all automatic.
+      **The dirtiness question is answered by what the file *is*:** size, type, name and
+      `lastModified`. Identity was never available — the baseline holds a `structuredClone` of
+      the field, so reference equality would leave every file field dirty from the moment it was
+      snapshotted — and the structural walk called any two files equal, so choosing a different
+      one never marked the form dirty. Either side being file-like now decides the comparison, so
+      a file no longer reads as equal to `{}`.
+      **The `Date` branch had the same asymmetry and was fixed with it:** it asked whether *both*
+      sides were dates, so a date against a bare object fell through to the key walk and compared
+      equal, both having none. Two tests in `tests/Form/dirtiness.test.ts`, both verified failing
+      against the old branch.
+      **Browser-only, and stated in the README.** In Node, axios builds its multipart body with
+      the `form-data` package, which takes streams and buffers and rejects a web `File`. Nothing
+      to fix here — the target is a browser, and an SSR pass has no `File` to send — but it is
+      why the end-to-end check above has to hand axios `env: { FormData: globalThis.FormData }`.
+      26 tests in `tests/Form/uploads.test.ts`, 19 failing first. Of the seven that passed, four
+      pin what must not move for a submit with no file in it. **The other three are the habit
+      earning its keep:** the file-dirtiness pair asserting *clean* passed before the fix too,
+      because a comparison that answers "clean" for every file satisfies them — they mean
+      something only beside the two that failed.
 - [x] **Response typing.** `R` is threaded through `submit()` and all five verbs, so
       `form.post<CreatedUser>('/users')` types both `onSuccess` and `promise`. **Additive, not
       breaking:** the default is `any`, not `unknown`, because 55 `onSuccess` call sites in the
