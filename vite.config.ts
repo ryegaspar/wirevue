@@ -8,7 +8,10 @@ export default defineConfig({
 			 * resolves to `dist/form/index.js`. A module a consumer never imports never enters
 			 * its graph — which is the whole reason the package has no root barrel.
 			 */
-			entry: { 'form/index': 'src/form/index.ts' },
+			entry: {
+				'datatable/index': 'src/datatable/index.ts',
+				'form/index': 'src/form/index.ts'
+			},
 
 			// ESM only. The consumers are bundled applications, and a CJS build would need a
 			// second set of type definitions to stay honest about it.

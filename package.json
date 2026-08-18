@@ -9,6 +9,10 @@
 		"dist"
 	],
 	"exports": {
+		"./datatable": {
+			"types": "./dist/datatable/index.d.ts",
+			"import": "./dist/datatable/index.js"
+		},
 		"./form": {
 			"types": "./dist/form/index.d.ts",
 			"import": "./dist/form/index.js"

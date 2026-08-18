@@ -3,11 +3,14 @@
 Vue 3 helpers for Laravel back ends.
 
 Each helper is published as its own subpath, so importing one never pulls in the dependencies of
-another. The form module is the first; `useDatatable` and `useFilters` are expected to follow.
+another. There is no root entry: `import ... from 'wirevue'` fails rather than resolving.
 
 ```js
 import useForm from 'wirevue/form'
+import useDatatable from 'wirevue/datatable'
 ```
+
+`useFilters` is expected to follow.
 
 ## Requirements
 
@@ -23,7 +26,7 @@ holding.
 
 ## Requests go through your default axios instance
 
-Submits are sent on `axios` itself — the default instance, the same one you get from
+Every request this package makes — a form submit, a table's page of rows — is sent on `axios` itself — the default instance, the same one you get from
 `import axios from 'axios'`. **Your interceptors already cover them.** A 401/419 handler
 registered in the application's bootstrap applies to form submits without being told to, as do
 `axios.defaults`, the XSRF cookie handling, and any request or response interceptor.
@@ -47,9 +50,10 @@ under test — pass one:
 
 ```js
 const form = useForm({ email: '' }, { client: myAxiosInstance })
+const dt = useDatatable(route, {}, 'id', { client: myAxiosInstance })
 ```
 
-## Usage
+## wirevue/form
 
 ```js
 import useForm from 'wirevue/form'
@@ -334,6 +338,174 @@ stores each message as a property under that key, so a field named `clear` would
 
 Only keys present at construction are ever submitted, so add every field up front, even the
 empty ones.
+
+## wirevue/datatable
+
+A server-driven list: it holds the query parameters, asks for a page, and keeps the rows it got
+back so the call site can edit them in place after a save.
+
+```js
+import useDatatable from 'wirevue/datatable'
+import { index } from '@/routes/bookings'
+
+const dt = useDatatable(index, { sort: '-created_at' }, 'id')
+```
+
+| Argument   | Type                          | What it is                                             |
+|------------|-------------------------------|--------------------------------------------------------|
+| `route`    | `{ url(options?) => string }` | Anything that builds a URL from `{ mergeQuery }`       |
+| `args`     | `Record<string, any>`         | Query parameters the first request starts from         |
+| `identity` | `keyof T`                     | The field that tells one row from another, e.g. `'id'` |
+| `options`  | `{ client? }`                 | An axios instance, if not the default one              |
+
+The route argument is a shape, not a type imported from anywhere: a Wayfinder route object
+satisfies it, and so does `{ url: params => '/bookings?' + new URLSearchParams(params.mergeQuery) }`.
+
+**No component library is required.** The event type the table passes to `change` is declared by
+this package, wide enough that a PrimeVue `DataTable`'s `@page`, `@sort` and `@filter` can all be
+bound straight to it, and plain enough that anything else can hand over an object.
+
+```vue
+<DataTable
+	lazy
+	:value="dt.dtData.value"
+	:loading="dt.dtLoading.value"
+	:totalRecords="dt.dtTotalRecords.value"
+	:rows="dt.dtNumRows.value"
+	@page="dt.change"
+	@sort="dt.change"
+	@filter="dt.change"
+/>
+```
+
+### The request
+
+The first load happens on mount, and every later one is triggered by `change` or by calling
+`loadData()` yourself. What goes out is `dtParams`: `per_page`, `page`, whatever `args` held, and
+a `filter[name]` key per filter.
+
+The response is read as Laravel's paginated resource envelope — `data` for the rows,
+`meta.total` for the count. Anything else in the body lands in `dtExtra` untouched, which is
+where an endpoint's totals or summary counts arrive. An endpoint that answers without `meta`
+leaves the total null rather than undefined.
+
+**Only the newest request is allowed to write.** Two loads started close together settle in
+whatever order the server answers, so an older answer arriving late is discarded instead of
+replacing rows the user has already moved on from.
+
+A request that fails leaves the rows as they were and lowers `dtLoading`. It is not rethrown:
+nothing awaits a load, so a rejection could only surface as an unhandled one, and by then the
+application's own interceptors have already seen the status.
+
+### State
+
+Every one of these is readonly — the composable writes them, the template reads them.
+
+| Name             | Type                    | What it holds                          |
+|------------------|-------------------------|-----------------------------------------|
+| `dtData`         | `Ref<T[]>`              | The rows currently on screen            |
+| `dtLoading`      | `Ref<boolean>`          | Whether a request is in flight          |
+| `dtTotalRecords` | `Ref<number \| null>`   | The count the last response reported    |
+| `dtNumRows`      | `Ref<number>`           | The page size the next request will use |
+| `dtParams`       | `Record<string, any>`   | The live query parameters               |
+| `dtExtra`        | `Ref<object>`           | Whatever the envelope carried beside the page |
+
+### Methods
+
+| Name                   | Signature                              | What it does                                     |
+|------------------------|----------------------------------------|--------------------------------------------------|
+| `loadData`             | `() => Promise<void>`                  | Fetch again with the current parameters          |
+| `change`               | `(event) => void`                      | Apply a page, sort or filter event, then fetch   |
+| `setFilters`           | `(filters) => void`                    | Write filters into the parameters without fetching |
+| `changeRowAt`          | `(index, data, animate?) => void`      | Merge fields into one row, marking it by default |
+| `insertRowAt`          | `(index, row, animate?) => void`       | Add a row, unmarked by default                   |
+| `removeRowAt`          | `(index) => void`                      | Take a row out immediately                       |
+| `updateExtra`          | `(data) => void`                       | Merge into `dtExtra`                             |
+| `rowEffectClass`       | `(row) => string[]`                    | The effect classes active on a row               |
+| `flashRowAt`           | `(index, severity, duration?) => void` | Mark a row by severity for a moment              |
+| `removeRowAtAnimated`  | `(index) => void`                      | Mark a row on its way out, then remove it        |
+| `flashThenRemoveRowAt` | `(index, severity) => void`            | Flash, then remove                               |
+
+`change` starts again at page one for anything that is not a page event, because the row that was
+at offset 200 is not the same row once the ordering or the filtering changed.
+
+### Editing rows after a save
+
+The point of holding the rows is that a save does not need a reload. Find the row, write the
+answer into it, and the table updates with the change marked:
+
+```js
+form.put(`/bookings/${booking.id}`)
+	.onSuccess(data => {
+		const index = dt.dtData.value.findIndex(row => row.id === booking.id)
+
+		if (index !== -1) dt.changeRowAt(index, data)
+	})
+```
+
+If the save takes the row out of the current view — approving something in a "pending" filter —
+flash it and let it go instead:
+
+```js
+dt.flashThenRemoveRowAt(index, 'success')
+```
+
+An effect is scheduled against the row rather than the index it was at, so rows arriving or
+leaving while an animation runs cannot make it hit the wrong one.
+
+### Row effects need your CSS
+
+`rowEffectClass(row)` returns class names and nothing else — **this package ships no
+stylesheet.** Bind it and write the animations yourself:
+
+```vue
+<tr v-for="row in dt.dtData.value" :key="row.id" :class="dt.rowEffectClass(row)">
+```
+
+| Class               | Applied by                       | Removed after           |
+|---------------------|----------------------------------|--------------------------|
+| `row-glow`          | `changeRowAt` / `insertRowAt`    | 2000 ms                 |
+| `row-flash-<severity>` | `flashRowAt(i, severity)`     | 700 ms, or the duration you pass |
+| `row-removing`      | `removeRowAtAnimated`            | 380 ms, then the row goes |
+
+Severities are `success`, `danger`, `warn` and `info`. The class comes off the row when the timer
+ends, cutting off anything still animating — so a stylesheet whose animation runs longer than the
+figure above will snap rather than finish.
+
+### A server-rendered first page
+
+Pass the page the server already produced as `initial`, and the table starts populated and skips
+its opening request:
+
+```js
+const dt = useDatatable(index, { initial: props.bookings }, 'id')
+```
+
+It wants `{ data, total, per_page }`. The page size comes from the server rather than the default
+so that the page it rendered and the page the next request asks for cannot disagree and skip or
+repeat rows. `initial` is held out of the query parameters, so it never reaches the URL.
+
+### Filters
+
+`change` accepts either a table's filter model or bare values, and writes each one as
+`filter[name]`:
+
+```js
+dt.change({ filters: { status: { value: 'pending' } } })
+dt.change({ filters: { status: 'pending' } })
+```
+
+A filter set to null stays in the parameters as null rather than being dropped from them, which
+is what clears it: a key simply left out is indistinguishable from one that was never set, and
+the previous value would go on being sent.
+
+`setFilters` does the same without fetching, for seeding defaults during setup — going through
+`change` there would fire a second request before the first has landed.
+
+### Not here yet
+
+Infinite scroll — `loadMore`, an appending load, and the observer behind them — is the next piece
+of this module and is not in it today.
 
 ## Development
 
