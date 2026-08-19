@@ -16,7 +16,12 @@ export type IconPrefix = 'fas' | 'far' | 'fab'
  */
 export type IconCatalogue = Record<IconPrefix, readonly string[]>
 
-const PACKAGES: Record<IconPrefix, string> = {
+/**
+ * Exported so the code that reads a real installation resolves the same package for a prefix as
+ * the generated import will. Two copies of this map would let a name be checked against one
+ * package and imported from another.
+ */
+export const PACKAGES: Record<IconPrefix, string> = {
 	fas: '@fortawesome/free-solid-svg-icons',
 	far: '@fortawesome/free-regular-svg-icons',
 	fab: '@fortawesome/free-brands-svg-icons'
@@ -50,6 +55,28 @@ const PREFIXES = Object.keys(PACKAGES) as IconPrefix[]
  */
 function local(prefix: IconPrefix, name: string): string {
 	return prefix === 'fas' ? name : prefix + name.slice(2)
+}
+
+/**
+ * The packages a list actually draws from, in a fixed order.
+ *
+ * An application that names no brands should never have to install the brands package, so the
+ * caller reading a real installation only loads what this returns. Entries that do not parse are
+ * left out: `generate` reports them, and loading a package on the strength of a typo would
+ * replace that message with a resolution failure.
+ */
+export function prefixesUsed(include: readonly string[]): IconPrefix[] {
+	const used = new Set<IconPrefix>()
+
+	for (const entry of include) {
+		const parsed = ENTRY.exec(entry)
+
+		if (parsed) {
+			used.add((parsed[1] ?? 'fas') as IconPrefix)
+		}
+	}
+
+	return PREFIXES.filter(prefix => used.has(prefix))
 }
 
 /**

@@ -7,8 +7,19 @@ its options from.
 **In progress.** The shape decisions — virtual module, include-only, and the format of an
 `include` entry — are made, and the reasoning is recorded here so none of them gets re-litigated.
 
-The generator itself has landed: `src/icons/generate.ts`, with 14 tests. Nothing else exists yet.
-Read the remaining sections as the backlog, roughly in the order they are written.
+Landed so far, with 25 tests behind them:
+
+- `src/icons/generate.ts` — the generator, a pure function of a list and a catalogue.
+- `src/icons/catalogue.ts` — reads the names the installed packages export, for the packages a
+  list actually draws from. An application that names no brands never has to install the brands
+  package, and the error when one is missing names it as the optional peer it is.
+- `src/icons/vite.ts` — the plugin, published as `wirevue/icons/vite`, with the `exports` entry,
+  the `'icons/vite'` Vite entry key, the `vite` / `node:*` / `@fortawesome/*` externals, and the
+  four optional peer dependencies alongside it.
+
+Still to do, in the order the remaining sections are written: the ambient
+`declare module 'virtual:wirevue/icons'`, the runtime helper at `wirevue/icons`, and the
+starter constant.
 
 ## What this replaces
 
@@ -91,8 +102,11 @@ what the set *is* — a general-purpose starting set — not where it was collec
 picker calls. They ship as separate subpaths because they run in different places and a browser
 bundle must never pull `node:fs` in behind an import.
 
-The plugin is the **first Node-targeted entry in this package**. It needs its own `lib.entry` key,
-`'icons/vite'`, and `vite` plus the `node:*` builtins added to `rollupOptions.external`.
+The plugin is the **first Node-targeted entry in this package**. It has its own `lib.entry` key,
+`'icons/vite'`, with `vite`, the `node:*` builtins and `@fortawesome/*` added to
+`rollupOptions.external` — the last of those because the catalogue is read from the *application's*
+installation at build time, so bundling a copy here would both check names against the wrong one
+and turn a package the application never installed into a hard failure of this build.
 
 `@fortawesome/fontawesome-svg-core` and the three free icon packages become **optional peer
 dependencies** — `peerDependenciesMeta.*.optional`, so an application that only uses `wirevue/form`
@@ -111,16 +125,13 @@ separate file, and that is a reason not to move it.
 
 ## Failure modes to close on the way over
 
-**Unknown names fail deep inside a Font Awesome import.** A typo today produces a build error
-pointing at the generated file, naming neither the typo nor the list it came from. The generator
-can check every name against the real package exports as it runs and fail naming the bad
-identifier. Worth doing while the code is being rewritten anyway.
+**Unknown names fail deep inside a Font Awesome import.** *Closed.* Every name is checked against
+the real package exports, every bad entry in a list is reported at once rather than one build at a
+time, and the check runs in `buildStart` so it fails at the start of a build or a dev-server start
+rather than whenever some entry happens to import the module.
 
-**The SSR dual-library trap can be closed by the plugin itself.** Vite leaves dependencies
-external in an SSR build, which gives Font Awesome two copies of its icon library — the generated
-module fills one, the component reads the other, and every icon renders as "Could not find". The
-fix is `ssr: { noExternal: [/^@fortawesome\//] }`, and the plugin can return exactly that from its
-`config` hook rather than leaving each consumer to rediscover it.
+**The SSR dual-library trap can be closed by the plugin itself.** *Closed.* The plugin's `config`
+hook returns `ssr: { noExternal: [/^@fortawesome\//] }`, so no consumer has to rediscover it.
 
 **Deduplicate, and keep aliasing regular icons.** Both behaviours in the existing generator are
 load-bearing: the duplicate names are real, and dropping the `far` aliasing reintroduces the

@@ -1,8 +1,10 @@
 import {
 	describe, expect, it
 } from 'vitest'
+import {
+	generate, prefixesUsed
+} from '../../src/icons/generate'
 import { catalogue } from '../support/icons'
-import { generate } from '../../src/icons/generate'
 
 describe('generating the icon module', () => {
 	it('imports a bare name from the solid package', () => {
@@ -117,5 +119,28 @@ describe('generating the icon module', () => {
 			expect((e as Error).message).toContain('faNope')
 			expect((e as Error).message).toContain('fal:faStar')
 		}
+	})
+})
+
+describe('the packages a list draws from', () => {
+	it('names only the ones entries point at, so the rest never have to be installed', () => {
+		expect(prefixesUsed([ 'faStar' ])).toEqual([ 'fas' ])
+		expect(prefixesUsed([ 'fab:faGithub' ])).toEqual([ 'fab' ])
+	})
+
+	it('reports them in a fixed order however the list is written', () => {
+		expect(prefixesUsed([
+			'fab:faGithub', 'far:faCircleCheck', 'faStar'
+		])).toEqual([
+			'fas', 'far', 'fab'
+		])
+	})
+
+	it('leaves out an entry that does not parse, so a typo is reported as one', () => {
+		expect(prefixesUsed([ 'not an icon' ])).toEqual([])
+	})
+
+	it('is empty for an empty list', () => {
+		expect(prefixesUsed([])).toEqual([])
 	})
 })

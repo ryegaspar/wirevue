@@ -11,7 +11,13 @@ export default defineConfig({
 			entry: {
 				'datatable/index': 'src/datatable/index.ts',
 				'filters/index': 'src/filters/index.ts',
-				'form/index': 'src/form/index.ts'
+				'form/index': 'src/form/index.ts',
+				/*
+				 * The plugin, and the first entry here that runs in Node rather than a browser.
+				 * It is published under a subpath of its own so that importing the icons module
+				 * in an application cannot pull a build-time entry into the browser bundle.
+				 */
+				'icons/vite': 'src/icons/vite.ts'
 			},
 
 			// ESM only. The consumers are bundled applications, and a CJS build would need a
@@ -33,7 +39,19 @@ export default defineConfig({
 			 * covering submits; a second Vue would break reactivity across the boundary.
 			 */
 			external: [
-				'axios', 'vue'
+				'axios', 'vue',
+				/*
+				 * The host's own Vite, and Node's builtins, for the plugin entry: it runs inside
+				 * a build that already has both.
+				 */
+				'vite', /^node:/,
+				/*
+				 * Read at build time from the *application's* installation, so what a name is
+				 * checked against is the same copy the generated import will resolve. They are
+				 * optional peers, and bundling them would also make a package an application
+				 * never installed a hard resolution failure here.
+				 */
+				/^@fortawesome\//
 			]
 		},
 		sourcemap: true,
