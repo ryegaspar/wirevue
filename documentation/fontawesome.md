@@ -4,10 +4,10 @@ A fourth module, `wirevue/icons`: a build-time generator that turns a list of Fo
 names into the `library.add()` call an application needs, plus the runtime helper a picker reads
 its options from.
 
-**In progress.** The shape decisions — virtual module, include-only, and the format of an
+**Landed.** The shape decisions — virtual module, include-only, and the format of an
 `include` entry — are made, and the reasoning is recorded here so none of them gets re-litigated.
 
-Landed so far, with 32 tests behind them:
+Everything below is in place, with 36 tests behind it:
 
 - `src/icons/generate.ts` — the generator, a pure function of a list and a catalogue.
 - `src/icons/catalogue.ts` — reads the names the installed packages export, for the packages a
@@ -22,8 +22,10 @@ Landed so far, with 32 tests behind them:
   shipping it from the package root instead keeps the build free of a copy step and of
   `@types/node` for the one `readFileSync` such a step would need.
 - `src/icons/options.ts` — the runtime helper, published as `wirevue/icons`.
-
-Still to do: the starter constant.
+- `src/icons/starter.ts` — the opt-in starting set, `starterIcons`, re-exported from
+  `wirevue/icons/vite`. It ships from the plugin's entry rather than the runtime one because it is
+  configuration: it is read where the plugin is configured, and a browser bundle should never
+  carry a few hundred strings it has no use for.
 
 ## What this replaces
 
@@ -75,12 +77,12 @@ A default set with `exclude` to trim it inverts the cost: every consumer pays bu
 icons it never asked for, and only discovers the list by reading the package. Include-only makes
 the application's icon weight a function of what the application wrote down.
 
-The ~250 icons the escort app carries ship as an opt-in constant instead, spread into `include`:
+That set ships as an opt-in constant instead, `starterIcons`, spread into `include`:
 
 ```ts
 icons({
 	include: [
-		...commonIcons,
+		...starterIcons,
 		'faShieldHalved',      // solid
 		'far:faCircleCheck',   // regular
 		'fab:faGithub',        // brands
@@ -97,8 +99,9 @@ prefixing all of them would put the same four characters in front of almost ever
 
 **The constant cannot be named after the application it came from.** Conventions here forbid
 naming a specific consumer anywhere in the package, and a public export is the most permanent
-place to break that. `commonIcons` is a placeholder; whatever it ends up called should describe
-what the set *is* — a general-purpose starting set — not where it was collected.
+place to break that. `starterIcons` describes what the set *is* — a general-purpose starting
+set — rather than where it was collected. It holds 263 entries, 246 solid, 15 regular and 2
+brand, sorted within each group and with the two duplicate solid names collapsed.
 
 ## The two entries
 

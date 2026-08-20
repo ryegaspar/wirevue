@@ -4,6 +4,13 @@ import {
 import type { Plugin } from 'vite'
 import { generate } from './generate'
 
+/*
+ * Re-exported from the plugin's own entry rather than the runtime one, because it is
+ * configuration: it is read where the plugin is configured, and a browser bundle should never
+ * carry a few hundred strings it has no use for.
+ */
+export { starterIcons } from './starter'
+
 /**
  * The specifier an application imports — for the side effect of `library.add()` in each entry,
  * and for the grouped arrays wherever it lists icons.

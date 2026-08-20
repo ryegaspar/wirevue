@@ -736,6 +736,28 @@ its own config changes.
 Nothing is included that you did not name. The application's icon weight is a function of that
 list and nothing else.
 
+### A starting set
+
+`starterIcons` is a general-purpose set of 263 icons — 246 solid, 15 regular, 2 brand — already in
+the spelling `include` takes. Spread it in and add what the application needs on top:
+
+```js
+import icons, { starterIcons } from 'wirevue/icons/vite'
+
+icons({
+	include: [
+		...starterIcons,
+		'faShieldHalved',
+		'far:faCircleCheck'
+	]
+})
+```
+
+Nothing is applied on its own — leave it out and you get only the names you wrote. It ships from
+`wirevue/icons/vite` rather than `wirevue/icons` because it is configuration: it is read where the
+plugin is configured, and a browser bundle should never carry a few hundred strings it has no use
+for.
+
 ### Types
 
 Reference the ambient declaration once, from a file your `tsconfig` already includes:
