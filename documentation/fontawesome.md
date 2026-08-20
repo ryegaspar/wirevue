@@ -7,7 +7,7 @@ its options from.
 **In progress.** The shape decisions — virtual module, include-only, and the format of an
 `include` entry — are made, and the reasoning is recorded here so none of them gets re-litigated.
 
-Landed so far, with 25 tests behind them:
+Landed so far, with 32 tests behind them:
 
 - `src/icons/generate.ts` — the generator, a pure function of a list and a catalogue.
 - `src/icons/catalogue.ts` — reads the names the installed packages export, for the packages a
@@ -16,10 +16,14 @@ Landed so far, with 25 tests behind them:
 - `src/icons/vite.ts` — the plugin, published as `wirevue/icons/vite`, with the `exports` entry,
   the `'icons/vite'` Vite entry key, the `vite` / `node:*` / `@fortawesome/*` externals, and the
   four optional peer dependencies alongside it.
+- `types/icons-virtual.d.ts` — the ambient declaration, published as `wirevue/icons/virtual` for
+  an application to reference once. It sits outside `src` because `tsc` reads a hand-written
+  `.d.ts` as an input and never copies it, so one kept there would not be in the package at all;
+  shipping it from the package root instead keeps the build free of a copy step and of
+  `@types/node` for the one `readFileSync` such a step would need.
+- `src/icons/options.ts` — the runtime helper, published as `wirevue/icons`.
 
-Still to do, in the order the remaining sections are written: the ambient
-`declare module 'virtual:wirevue/icons'`, the runtime helper at `wirevue/icons`, and the
-starter constant.
+Still to do: the starter constant.
 
 ## What this replaces
 
@@ -141,8 +145,15 @@ identifier collision between the solid and regular packages.
 
 **The picker component stays in the application.** This package has no `.vue` files, no
 `@vitejs/plugin-vue`, and no `vue-tsc`, and adding an SFC pipeline to carry one component is a
-larger change than the component is worth. What can move is a composable returning the
-`{ fontFull, fontShort, name }` option list; the `Select` and its template stay put.
+larger change than the component is worth. What moved is the option list, as `iconOptions()`; the
+`Select` and its template stay put.
+
+It is a plain function rather than a `use*` composable. The arrays it is handed are module-level
+constants of a generated module, so there is nothing for reactivity to track, and a picker that
+wants a search filter wraps the call in a `computed` of its own. `fontFull` and `fontShort` are
+Font Awesome's two spellings of the same class pair — `fa-solid fa-bell` and `fas fa-bell` — and a
+prefix with no full style name here keeps its shorthand in both, because every shorthand is a
+valid class on its own and throwing would take a picker down over one entry.
 
 **`resources/js/faicons.js` in the escort app is dead** — an older copy at the wrong path that
 nothing imports, and whose `library.add(array)` passes an array where the function expects

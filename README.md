@@ -9,6 +9,7 @@ another. There is no root entry: `import ... from 'wirevue'` fails rather than r
 import useForm from 'wirevue/form'
 import useDatatable from 'wirevue/datatable'
 import useFilters from 'wirevue/filters'
+import iconOptions from 'wirevue/icons'
 ```
 
 ## Requirements
@@ -22,6 +23,9 @@ npm install axios vue
 They are peers rather than dependencies on purpose. A nested copy of axios would be a different
 object from the one the application configured, and the guarantee below would quietly stop
 holding.
+
+The Font Awesome packages are peers too, and **optional** — only `wirevue/icons` uses them, and an
+application that does not is not asked to install them. See [wirevue/icons](#wirevueicons).
 
 ## Requests go through your default axios instance
 
@@ -680,6 +684,112 @@ for a table nobody is looking at. Outside a component there is no unmount to hoo
 
 Values are watched deeply, so a control that mutates its array or object in place — pushing an id
 onto a selection rather than replacing it — reloads like any other change.
+
+## wirevue/icons
+
+A build step for Font Awesome: name the icons an application uses, and the plugin generates the
+module that imports them and registers them with the library. There is no `faicons.js` to
+regenerate by hand and no list to keep in sync with it.
+
+The Font Awesome packages are **optional peer dependencies** — install the ones the application
+draws from:
+
+```
+npm install @fortawesome/fontawesome-svg-core @fortawesome/free-solid-svg-icons
+```
+
+Add the plugin, and name the icons:
+
+```js
+// vite.config.js
+import icons from 'wirevue/icons/vite'
+
+export default defineConfig({
+	plugins: [
+		icons({
+			include: [
+				'faShieldHalved',      // solid
+				'far:faCircleCheck',   // regular
+				'fab:faGithub'         // brands
+			]
+		})
+	]
+})
+```
+
+**A bare name is solid; a prefix takes the icon from another package.** A name cannot identify a
+package on its own — `faBell` is in both the solid and the regular set, and a filled bell and an
+outlined one are two different icons — so a bare name is never resolved by looking it up.
+
+Import the result once per entry, for the side effect of registering the icons:
+
+```js
+// app.js
+import 'virtual:wirevue/icons'
+```
+
+**Nothing is written to your tree.** The module is generated in memory on every dev start and
+every build, so there is no generated file to gitignore, diff, or find stale. An `include` array
+written inline in `vite.config.js` is picked up as you edit it: Vite restarts the dev server when
+its own config changes.
+
+Nothing is included that you did not name. The application's icon weight is a function of that
+list and nothing else.
+
+### Types
+
+Reference the ambient declaration once, from a file your `tsconfig` already includes:
+
+```ts
+// env.d.ts
+/// <reference types="wirevue/icons/virtual" />
+```
+
+### Unknown names fail the build
+
+A name no package exports fails at the start of the build, or at dev-server start, naming the
+entry and the package it was looked for in — and reporting every bad entry at once rather than
+one per run:
+
+```
+Cannot build the icon library:
+  - 'faShieldHalfed' is not exported by @fortawesome/free-solid-svg-icons.
+```
+
+### Options for a picker
+
+`wirevue/icons` turns the arrays the generated module exports into a list to show a person:
+
+```js
+import { solidIcons, regularIcons, brandIcons } from 'virtual:wirevue/icons'
+import iconOptions from 'wirevue/icons'
+
+const options = iconOptions(solidIcons, regularIcons, brandIcons)
+```
+
+```js
+[
+	{ fontFull: 'fa-solid fa-bell', fontShort: 'fas fa-bell', name: 'Bell' },
+	{ fontFull: 'fa-regular fa-circle-check', fontShort: 'far fa-circle-check', name: 'Circle Check' }
+]
+```
+
+| Name        | What it is                                                        |
+|-------------|-------------------------------------------------------------------|
+| `fontFull`  | The full style name and the icon: `fa-solid fa-bell`              |
+| `fontShort` | The same icon in Font Awesome's shorthand: `fas fa-bell`          |
+| `name`      | The icon's name, spelled for display: `Circle Check`             |
+
+Groups are taken in the order you pass them, and each group keeps its own order, so the list reads
+the way you asked for it. The result is frozen — nothing about it changes after it is built, and
+Vue leaves a frozen object alone rather than walking several hundred options to make them
+reactive.
+
+### Server-side rendering
+
+The plugin sets `ssr.noExternal` for `@fortawesome/*`. Left external, an SSR build gives Font
+Awesome two copies of its library — the generated module fills one and the component reads the
+other, and every icon renders as "Could not find".
 
 ## Development
 

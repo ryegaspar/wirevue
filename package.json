@@ -6,7 +6,8 @@
 	"private": true,
 	"sideEffects": false,
 	"files": [
-		"dist"
+		"dist",
+		"types"
 	],
 	"exports": {
 		"./datatable": {
@@ -20,6 +21,13 @@
 		"./form": {
 			"types": "./dist/form/index.d.ts",
 			"import": "./dist/form/index.js"
+		},
+		"./icons": {
+			"types": "./dist/icons/index.d.ts",
+			"import": "./dist/icons/index.js"
+		},
+		"./icons/virtual": {
+			"types": "./types/icons-virtual.d.ts"
 		},
 		"./icons/vite": {
 			"types": "./dist/icons/vite.d.ts",

@@ -17,6 +17,7 @@ export default defineConfig({
 				 * It is published under a subpath of its own so that importing the icons module
 				 * in an application cannot pull a build-time entry into the browser bundle.
 				 */
+				'icons/index': 'src/icons/index.ts',
 				'icons/vite': 'src/icons/vite.ts'
 			},
 
