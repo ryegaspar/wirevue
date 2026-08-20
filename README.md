@@ -604,7 +604,7 @@ const filters = useFilters(dt, {
 		default: 'all',
 		transform: value => (value === 'all' ? null : value)
 	},
-	escort: { default: [] }
+	assignees: { default: [] }
 })
 ```
 
