@@ -1,6 +1,6 @@
 {
 	"name": "wirevue",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "Vue 3 helpers for Laravel back ends.",
 	"type": "module",
 	"private": true,
@@ -47,7 +47,7 @@
 		"typecheck": "tsc --noEmit",
 		"lint": "eslint .",
 		"lint:fix": "eslint . --fix",
-		"prepack": "npm run build"
+		"prepare": "npm run build"
 	},
 	"peerDependencies": {
 		"@fortawesome/fontawesome-svg-core": "^6.0.0 || ^7.0.0",
