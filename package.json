@@ -10,6 +10,10 @@
 		"types"
 	],
 	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
 		"./datatable": {
 			"types": "./dist/datatable/index.d.ts",
 			"import": "./dist/datatable/index.js"

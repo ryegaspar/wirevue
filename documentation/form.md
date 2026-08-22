@@ -70,13 +70,36 @@ What stays here is the layout every module lands in. It is cheap now and expensi
 publish, because anything that imports the package pins it along with the `exports` shape:
 
 - [x] **Directory layout.** One directory per module, each with its own `index.ts` as the entry:
-      `src/form/{Form,Errors,index}.ts`. `src/` has no root barrel, deliberately — see below.
-- [x] **One entry or subpaths. Settled: subpaths only,** `import useForm from 'wirevue/form'`.
-      There is no `.` entry at all, so `import ... from 'wirevue'` fails with
-      `ERR_PACKAGE_PATH_NOT_EXPORTED` rather than resolving to something. A root barrel would
-      have to re-export every module, which drags each module's types into consumers who never
-      import it — `useDatatable` needs a PrimeVue type and the form module does not. Adding a
-      `.` entry later is additive if a package-wide surface ever earns one.
+      `src/form/{Form,Errors,index}.ts`, with `src/index.ts` re-exporting them.
+- [x] **One entry or subpaths. Settled: both, subpaths first.** Every runtime helper is a named
+      export of `wirevue`, and each module is also its own subpath —
+      `import useForm from 'wirevue/form'` and `import { useForm } from 'wirevue'` are the same
+      binding. **This reverses the original decision, which was subpaths only.** The reason given
+      for it was that a root barrel drags each module's types into consumers who never import
+      that module — `useDatatable` needs a PrimeVue type and the form module does not. That
+      premise was retired by the decision below to inline the table event: with the shape stated
+      as the datatable module's own, nothing under the root entry reaches for a type outside
+      `axios` and `vue`, and both are required peers every consumer installs anyway. The cost the
+      barrel was avoiding had already been paid off elsewhere.
+
+      What the root entry deliberately leaves out:
+
+      - **The Vite plugin.** `wirevue/icons/vite` runs in Node — it reads the filesystem and
+        imports Vite's own types. Reaching it through an entry a browser bundle imports would put
+        a build-time module in the application bundle, so it stays on its own subpath. Same for
+        `wirevue/icons/virtual`, which is an ambient `declare module` and cannot travel through a
+        barrel at all.
+      - **A default export.** Four modules each have one and a barrel carries a single `default`,
+        so choosing between them would make one helper's import shape differ from the other three
+        for no inferable reason. Every name on the root entry is a named export.
+
+      The re-exports are written out by name rather than starred, because `export *` drops a name
+      exported by two of its sources instead of erroring, and `RequestError` is exported by both
+      the form and datatable entries — a star form would silently leave it off.
+
+      **The subpaths stay, and stay the narrower surface.** Naming a module directly resolves only
+      that module's graph, which is what a consumer importing one helper wants. Adding the `.`
+      entry was additive: no subpath changed.
 - [x] **Code shared between modules lives in `src/shared/`, and is published through the modules
       that use it rather than under a subpath of its own.** `RequestError` and the normaliser
       under it are the first of it: `FormError` extends the class and the datatable reports a
@@ -515,19 +538,26 @@ Painful to change once published.
       carries `sourcesContent`, so it is self-contained and `src` need not ship.
 - [x] **Entry points.** `exports` has `./form` (`types` then `import`, in that order — TypeScript
       needs `types` first) plus `./package.json`, `files: ["dist"]`, and `sideEffects: false`.
-      No `main`, `module` or root `types`: with no `.` entry there is nothing for them to point
-      at. `prepack` runs the build, so a tarball can never ship a stale `dist`.
+      There is a `.` entry now as well, and still no `main`, `module` or root `types`: those are
+      the fields a resolver that ignores `exports` reads, and such a resolver could never have
+      found the subpaths either — `wirevue/form` under `moduleResolution: node10` looks for
+      `wirevue/form/index.d.ts`, which the package does not ship. Adding them would advertise
+      support for a resolver the rest of the package does not have. `prepack` runs the build, so a
+      tarball can never ship a stale `dist`.
 - [x] `.d.ts` output via `tsc -p tsconfig.build.json` — `emitDeclarationOnly` with `rootDir: src`
       and `outDir: dist`, which mirrors the source tree and so lands on the same paths as the
       Vite output. `vue-tsc` was never needed: it exists to pull types out of `.vue` SFCs and
       this package has none.
 - [x] **Resolution proved, not assumed.** A throwaway consumer package outside this repo, with
-      `wirevue`, `axios` and `vue` linked into its `node_modules`, resolves `wirevue/form` at
+      `wirevue`, `axios` and `vue` installed into its `node_modules`, resolves `wirevue/form` at
       runtime under plain `node` (default export callable, fields spliced on, dirtiness live) and
       typechecks against the shipped `.d.ts` under `moduleResolution: bundler` — including the
-      chained handlers and `form.errors.name`. `import 'wirevue'` fails with
-      `ERR_PACKAGE_PATH_NOT_EXPORTED`, which is the intended answer. `npm pack --dry-run` ships
-      6 files, 12.4 kB: `dist/**` and `package.json`, no `src`, no tests.
+      chained handlers and `form.errors.name`. The root entry was proved the same way when it was
+      added: every helper callable as a named import of `wirevue`, and `useForm`, `RequestError`
+      from the form module and `RequestError` from the datatable module each identical to the
+      binding its subpath hands out, so `instanceof` holds across both spellings. A subpath with
+      no `exports` entry still fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`. `npm pack --dry-run`
+      ships `dist/**`, `types/**` and `package.json`, no `src`, no tests.
 - [x] Test harness. Vitest, `environment: 'node'` — the helper touches no DOM, and with the
       client injected there is nothing to module-mock. `npm test`, `npm run typecheck`.
       13 characterisation tests in `tests/Form/Form.test.ts` pin current submit, validation,

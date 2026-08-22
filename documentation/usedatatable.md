@@ -17,15 +17,20 @@ package. A second module added afterwards can only add subpaths; it cannot chang
 publish said about either. So the questions worth answering while there is still nothing installed
 anywhere are the ones this module raises, not the ones the form module has left.
 
-All three are now settled and stay settled:
+All three are now settled. Two stay settled; the entry-point one was reopened once, by a later
+decision on this page that removed the reason for it:
 
 - **One directory per module, each with its own `index.ts` as the entry.** `src/datatable/`
   alongside `src/form/`, its own `exports` entry, and a Vite `lib.entry` key of `'datatable/index'`
   so the bundle lands beside its declarations.
-- **Subpaths only, no root entry.** `import useDatatable from 'wirevue/datatable'`. A root barrel
-  would re-export every module and drag each one's types into consumers that never import it —
-  which was exactly this module's problem, since it needs a table event type and the form module
-  does not.
+- **Subpaths, with a root entry over them.** `import useDatatable from 'wirevue/datatable'` and
+  `import { useDatatable } from 'wirevue'` are the same binding. This was originally settled as
+  subpaths only: a root barrel would re-export every module and drag each one's types into
+  consumers that never import it, which was exactly this module's problem, since it needs a table
+  event type and the form module does not. **Inlining that type retired the objection** — see
+  below — so the root entry was added afterwards, additively, with the subpaths unchanged and
+  still the narrower surface. The Vite plugin is the one thing kept off it, because it runs in
+  Node.
 - **No peer dependency for one module's type.** Settled by inlining; see below.
 
 ## Settled: the type is inlined, and no peer is declared

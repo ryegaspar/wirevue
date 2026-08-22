@@ -5,10 +5,18 @@ export default defineConfig({
 		lib: {
 			/*
 			 * One entry per module, keyed by the path it is published under, so `wirevue/form`
-			 * resolves to `dist/form/index.js`. A module a consumer never imports never enters
-			 * its graph — which is the whole reason the package has no root barrel.
+			 * resolves to `dist/form/index.js`. Naming a module directly is what keeps a module
+			 * a consumer never imports out of its graph, which is why the subpaths remain the
+			 * narrower surface even though a root entry now sits over them.
 			 */
 			entry: {
+				/*
+				 * The root entry, `wirevue`, carrying every runtime helper under one specifier.
+				 * It re-exports the module entries below rather than reaching past them, so a
+				 * consumer that names both spellings gets one copy of the shared code between
+				 * them instead of two.
+				 */
+				index: 'src/index.ts',
 				'datatable/index': 'src/datatable/index.ts',
 				'filters/index': 'src/filters/index.ts',
 				'form/index': 'src/form/index.ts',

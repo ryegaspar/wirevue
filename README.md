@@ -2,8 +2,15 @@
 
 Vue 3 helpers for Laravel back ends.
 
-Each helper is published as its own subpath, so importing one never pulls in the dependencies of
-another. There is no root entry: `import ... from 'wirevue'` fails rather than resolving.
+Every runtime helper is available from the package root as a named export:
+
+```js
+import { useForm, useDatatable, useFilters, iconOptions } from 'wirevue'
+```
+
+Each helper is also published as its own subpath, and those are the narrower surface: naming a
+module directly resolves only that module's graph, so importing one never pulls in the
+dependencies of another. Use them when you want one helper and not the rest.
 
 ```js
 import useForm from 'wirevue/form'
@@ -11,6 +18,15 @@ import useDatatable from 'wirevue/datatable'
 import useFilters from 'wirevue/filters'
 import iconOptions from 'wirevue/icons'
 ```
+
+Both spellings resolve to the same bindings — `useForm` from the root is the same function as the
+default export of `wirevue/form`, and a `RequestError` caught from either is the same class, so an
+`instanceof` check holds whichever way the helper was imported.
+
+The root entry has **no default export**: four modules each have one and a barrel can carry a
+single `default`, so every name it exports is a named export. The Vite plugin is not on it either
+— `wirevue/icons/vite` runs in Node, and reaching it through an entry the browser bundle imports
+would pull a build-time module into that bundle. It stays on its own subpath.
 
 ## Requirements
 
