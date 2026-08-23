@@ -1,6 +1,6 @@
 {
 	"name": "@ryegaspar/wirevue",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Vue 3 helpers for Laravel back ends.",
 	"keywords": [
 		"vue",
@@ -14,12 +14,12 @@
 	],
 	"license": "MIT",
 	"author": "rye gaspar (https://github.com/ryegaspar)",
-	"homepage": "https://github.com/ryegaspar/@ryegaspar/wirevue#readme",
+	"homepage": "https://github.com/ryegaspar/wirevue#readme",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/ryegaspar/@ryegaspar/wirevue.git"
+		"url": "git+https://github.com/ryegaspar/wirevue.git"
 	},
-	"bugs": "https://github.com/ryegaspar/@ryegaspar/wirevue/issues",
+	"bugs": "https://github.com/ryegaspar/wirevue/issues",
 	"type": "module",
 	"sideEffects": false,
 	"publishConfig": {
@@ -78,10 +78,18 @@
 		"vue": "^3.0.0"
 	},
 	"peerDependenciesMeta": {
-		"@fortawesome/fontawesome-svg-core": { "optional": true },
-		"@fortawesome/free-brands-svg-icons": { "optional": true },
-		"@fortawesome/free-regular-svg-icons": { "optional": true },
-		"@fortawesome/free-solid-svg-icons": { "optional": true }
+		"@fortawesome/fontawesome-svg-core": {
+			"optional": true
+		},
+		"@fortawesome/free-brands-svg-icons": {
+			"optional": true
+		},
+		"@fortawesome/free-regular-svg-icons": {
+			"optional": true
+		},
+		"@fortawesome/free-solid-svg-icons": {
+			"optional": true
+		}
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
