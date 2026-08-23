@@ -1,6 +1,6 @@
-# wirevue — the icons module
+# @ryegaspar/wirevue — the icons module
 
-A fourth module, `wirevue/icons`: a build-time generator that turns a list of Font Awesome icon
+A fourth module, `@ryegaspar/wirevue/icons`: a build-time generator that turns a list of Font Awesome icon
 names into the `library.add()` call an application needs, plus the runtime helper a picker reads
 its options from.
 
@@ -13,17 +13,17 @@ Everything below is in place, with 36 tests behind it:
 - `src/icons/catalogue.ts` — reads the names the installed packages export, for the packages a
   list actually draws from. An application that names no brands never has to install the brands
   package, and the error when one is missing names it as the optional peer it is.
-- `src/icons/vite.ts` — the plugin, published as `wirevue/icons/vite`, with the `exports` entry,
+- `src/icons/vite.ts` — the plugin, published as `@ryegaspar/wirevue/icons/vite`, with the `exports` entry,
   the `'icons/vite'` Vite entry key, the `vite` / `node:*` / `@fortawesome/*` externals, and the
   four optional peer dependencies alongside it.
-- `types/icons-virtual.d.ts` — the ambient declaration, published as `wirevue/icons/virtual` for
+- `types/icons-virtual.d.ts` — the ambient declaration, published as `@ryegaspar/wirevue/icons/virtual` for
   an application to reference once. It sits outside `src` because `tsc` reads a hand-written
   `.d.ts` as an input and never copies it, so one kept there would not be in the package at all;
   shipping it from the package root instead keeps the build free of a copy step and of
   `@types/node` for the one `readFileSync` such a step would need.
-- `src/icons/options.ts` — the runtime helper, published as `wirevue/icons`.
+- `src/icons/options.ts` — the runtime helper, published as `@ryegaspar/wirevue/icons`.
 - `src/icons/starter.ts` — the opt-in starting set, `starterIcons`, re-exported from
-  `wirevue/icons/vite`. It ships from the plugin's entry rather than the runtime one because it is
+  `@ryegaspar/wirevue/icons/vite`. It ships from the plugin's entry rather than the runtime one because it is
   configuration: it is read where the plugin is configured, and a browser bundle should never
   carry a few hundred strings it has no use for.
 
@@ -105,7 +105,7 @@ brand, sorted within each group and with the two duplicate solid names collapsed
 
 ## The two entries
 
-`wirevue/icons/vite` is the plugin: Node, generates. `wirevue/icons` is the runtime helper the
+`@ryegaspar/wirevue/icons/vite` is the plugin: Node, generates. `@ryegaspar/wirevue/icons` is the runtime helper the
 picker calls. They ship as separate subpaths because they run in different places and a browser
 bundle must never pull `node:fs` in behind an import.
 
@@ -116,7 +116,7 @@ installation at build time, so bundling a copy here would both check names again
 and turn a package the application never installed into a hard failure of this build.
 
 `@fortawesome/fontawesome-svg-core` and the three free icon packages become **optional peer
-dependencies** — `peerDependenciesMeta.*.optional`, so an application that only uses `wirevue/form`
+dependencies** — `peerDependenciesMeta.*.optional`, so an application that only uses `@ryegaspar/wirevue/form`
 gets no install warning about packages it has no use for. They resolve from the consuming
 application's `node_modules`, which is where the generated import runs.
 

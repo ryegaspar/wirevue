@@ -1,10 +1,30 @@
 {
-	"name": "wirevue",
+	"name": "@ryegaspar/wirevue",
 	"version": "0.1.0",
 	"description": "Vue 3 helpers for Laravel back ends.",
+	"keywords": [
+		"vue",
+		"vue3",
+		"laravel",
+		"composables",
+		"form",
+		"validation",
+		"datatable",
+		"axios"
+	],
+	"license": "MIT",
+	"author": "rye gaspar (https://github.com/ryegaspar)",
+	"homepage": "https://github.com/ryegaspar/@ryegaspar/wirevue#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/ryegaspar/@ryegaspar/wirevue.git"
+	},
+	"bugs": "https://github.com/ryegaspar/@ryegaspar/wirevue/issues",
 	"type": "module",
-	"private": true,
 	"sideEffects": false,
+	"publishConfig": {
+		"access": "public"
+	},
 	"files": [
 		"dist",
 		"types"

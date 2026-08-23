@@ -1,6 +1,6 @@
-# wirevue — useFilters
+# @ryegaspar/wirevue — useFilters
 
-Extracting the app's `useFilters` into `wirevue/filters`, the third module, after the form helper
+Extracting the app's `useFilters` into `@ryegaspar/wirevue/filters`, the third module, after the form helper
 and `useDatatable`. `documentation/usedatatable.md` covers the module it drives, and
 `documentation/form.md` stays authoritative for the package as a whole.
 
@@ -11,7 +11,7 @@ except the sweep notes at the end, which are for the day the app moves over.
 
 The app's copy takes `watchDebounced` from `@vueuse/core`. Declaring that as a peer would be the
 same mistake the PrimeVue question raised for `useDatatable`: peer dependencies are package-wide
-and npm has no per-module notion of one, so a consumer that only ever imports `wirevue/form`
+and npm has no per-module notion of one, so a consumer that only ever imports `@ryegaspar/wirevue/form`
 would be asked to install a utility library it never loads.
 
 Inlined, it is a `setTimeout` per field and a `clearTimeout` before each rearm — eleven lines
@@ -28,13 +28,13 @@ Two things came with owning it rather than importing it:
 
 ## What has landed
 
-`src/filters/useFilters.ts` and its `index.ts`, published as `wirevue/filters`. The whole surface
+`src/filters/useFilters.ts` and its `index.ts`, published as `@ryegaspar/wirevue/filters`. The whole surface
 the app calls, under the names it already uses: `values`, `activeCount`, `isActive`, `reset`,
 `set`.
 
 **The table is stated structurally.** `FilterableDataTable` is an object with `change` and
 `setFilters`, declared in the module rather than imported from `src/datatable/`, so a consumer of
-`wirevue/filters` does not drag the datatable's types in behind it — and a call site driving a
+`@ryegaspar/wirevue/filters` does not drag the datatable's types in behind it — and a call site driving a
 list of its own satisfies it by having the two methods. `useDatatable`'s return does satisfy it,
 which `tests/Filters/table.test.ts` proves against the real composable rather than a double.
 
@@ -96,7 +96,7 @@ Nothing here. Two things were weighed and not built:
 
 **No rename.** Everything the app calls is present under the name it already uses, and the
 definitions it passes typecheck as written. The sweep is the import path —
-`@/Composables/useFilters` becomes `wirevue/filters` — and deleting the app's copy.
+`@/Composables/useFilters` becomes `@ryegaspar/wirevue/filters` — and deleting the app's copy.
 
 `@vueuse/core` stays in the app's own dependencies regardless; this module simply stops being a
 reason for it.

@@ -1,6 +1,6 @@
 /**
- * The `wirevue` root entry: every runtime helper under one specifier, for a call site that wants
- * `import { useForm, useDatatable } from 'wirevue'` rather than a line per module.
+ * The `@ryegaspar/wirevue` root entry: every runtime helper under one specifier, for a call site that wants
+ * `import { useForm, useDatatable } from '@ryegaspar/wirevue'` rather than a line per module.
  *
  * The per-module subpaths stay, and stay the narrower surface. Naming a module directly resolves
  * only that module's graph, which is what a consumer wants when it imports one helper and not
@@ -8,7 +8,7 @@
  *
  * Two things are deliberately absent:
  *
- * - **The Vite plugin.** `wirevue/icons/vite` runs in Node — it reads the filesystem and imports
+ * - **The Vite plugin.** `@ryegaspar/wirevue/icons/vite` runs in Node — it reads the filesystem and imports
  *   Vite's own types. Reaching it through an entry a browser bundle imports would put a
  *   build-time module in the application bundle, so it is only ever named by its own subpath.
  * - **A default export.** Four modules each have one, and a barrel can only carry a single
@@ -45,7 +45,7 @@ export type {
 
 /*
  * Taken from one of the two module entries that carry it rather than from `src/shared/`, so that
- * this entry and `wirevue/form` name the same binding. Two paths to the class would risk two
+ * this entry and `@ryegaspar/wirevue/form` name the same binding. Two paths to the class would risk two
  * copies in the output, and `instanceof` is then false for whichever spelling a check was not
  * written against.
  */

@@ -40,7 +40,7 @@ export type FilterValues<D extends FilterDefinition> = {
  * and somewhere to write them and load.
  *
  * Stated structurally rather than imported from the datatable module, so that a consumer of
- * `wirevue/filters` does not drag that module's types in behind it — and so that a call site
+ * `@ryegaspar/wirevue/filters` does not drag that module's types in behind it — and so that a call site
  * driving something else, a list of its own or a test double, satisfies it by having the two
  * methods.
  */

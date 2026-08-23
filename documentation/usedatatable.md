@@ -1,6 +1,6 @@
-# wirevue — useDatatable
+# @ryegaspar/wirevue — useDatatable
 
-Extracting the app's `useDatatable` into `wirevue/datatable`, the second module after the form
+Extracting the app's `useDatatable` into `@ryegaspar/wirevue/datatable`, the second module after the form
 helper. `useFilters`, which drives one, followed as a third and has its own page,
 `documentation/usefilters.md`.
 
@@ -23,8 +23,8 @@ decision on this page that removed the reason for it:
 - **One directory per module, each with its own `index.ts` as the entry.** `src/datatable/`
   alongside `src/form/`, its own `exports` entry, and a Vite `lib.entry` key of `'datatable/index'`
   so the bundle lands beside its declarations.
-- **Subpaths, with a root entry over them.** `import useDatatable from 'wirevue/datatable'` and
-  `import { useDatatable } from 'wirevue'` are the same binding. This was originally settled as
+- **Subpaths, with a root entry over them.** `import useDatatable from '@ryegaspar/wirevue/datatable'` and
+  `import { useDatatable } from '@ryegaspar/wirevue'` are the same binding. This was originally settled as
   subpaths only: a root barrel would re-export every module and drag each one's types into
   consumers that never import it, which was exactly this module's problem, since it needs a table
   event type and the form module does not. **Inlining that type retired the objection** — see
@@ -36,7 +36,7 @@ decision on this page that removed the reason for it:
 ## Settled: the type is inlined, and no peer is declared
 
 Peer dependencies are package-wide and npm has no per-module notion of one, so declaring PrimeVue
-would have asked a consumer that only ever imports `wirevue/form` for a UI library it never
+would have asked a consumer that only ever imports `@ryegaspar/wirevue/form` for a UI library it never
 loads. Subpaths do not solve this — they keep the *type graph* apart while the install prompt
 stays package-wide.
 
@@ -57,7 +57,7 @@ object satisfies it, and the same check confirms it.
 
 ## What has landed
 
-`src/datatable/useDatatable.ts` and its `index.ts`, published as `wirevue/datatable`. Everything
+`src/datatable/useDatatable.ts` and its `index.ts`, published as `@ryegaspar/wirevue/datatable`. Everything
 the app's version does: the parameters, the load, `change`, `setFilters`, the row edits, the
 seeded first page, the row effects, and infinite scroll. 57 tests in `tests/Datatable/`, in the
 same `environment: 'node'` as the rest of the suite.
@@ -151,15 +151,15 @@ then disagree about the same failure. So `src/shared/RequestError.ts` holds `rea
 `RequestError` class, `FormError extends RequestError` and adds `isValidation`, and both entries
 re-export the base.
 
-- **No `exports` entry for it**, deliberately: `wirevue/shared` fails with
-  `ERR_PACKAGE_PATH_NOT_EXPORTED` the way `wirevue` itself does, and a call site names the type
+- **No `exports` entry for it**, deliberately: `@ryegaspar/wirevue/shared` fails with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED` the way `@ryegaspar/wirevue` itself does, and a call site names the type
   through the module it already imports. A `.d.ts` reaching it by relative path is unaffected —
   `exports` governs what enters the package from outside, not what one file inside it imports
   from another.
 - **One class, checked rather than assumed.** Rollup emits the shared code as a single chunk both
   entries import, and a consumer package outside this repo confirms
-  `RequestError` from `wirevue/form` is the same object as `RequestError` from
-  `wirevue/datatable`, with a `FormError` passing `instanceof` against both. Two copies would
+  `RequestError` from `@ryegaspar/wirevue/form` is the same object as `RequestError` from
+  `@ryegaspar/wirevue/datatable`, with a `FormError` passing `instanceof` against both. Two copies would
   leave `instanceof` false for whichever half a check was not written against, which is the whole
   reason to share it. `output.chunkFileNames` puts that chunk at `dist/shared/RequestError.js`,
   the path its declarations already mirror.

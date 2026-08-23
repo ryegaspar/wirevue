@@ -4,14 +4,14 @@ export default defineConfig({
 	build: {
 		lib: {
 			/*
-			 * One entry per module, keyed by the path it is published under, so `wirevue/form`
+			 * One entry per module, keyed by the path it is published under, so `@ryegaspar/wirevue/form`
 			 * resolves to `dist/form/index.js`. Naming a module directly is what keeps a module
 			 * a consumer never imports out of its graph, which is why the subpaths remain the
 			 * narrower surface even though a root entry now sits over them.
 			 */
 			entry: {
 				/*
-				 * The root entry, `wirevue`, carrying every runtime helper under one specifier.
+				 * The root entry, `@ryegaspar/wirevue`, carrying every runtime helper under one specifier.
 				 * It re-exports the module entries below rather than reaching past them, so a
 				 * consumer that names both spellings gets one copy of the shared code between
 				 * them instead of two.

@@ -1,11 +1,11 @@
-# wirevue
+# @ryegaspar/wirevue
 
 Vue 3 helpers for Laravel back ends.
 
 Every runtime helper is available from the package root as a named export:
 
 ```js
-import { useForm, useDatatable, useFilters, iconOptions } from 'wirevue'
+import { useForm, useDatatable, useFilters, iconOptions } from '@ryegaspar/wirevue'
 ```
 
 Each helper is also published as its own subpath, and those are the narrower surface: naming a
@@ -13,19 +13,19 @@ module directly resolves only that module's graph, so importing one never pulls 
 dependencies of another. Use them when you want one helper and not the rest.
 
 ```js
-import useForm from 'wirevue/form'
-import useDatatable from 'wirevue/datatable'
-import useFilters from 'wirevue/filters'
-import iconOptions from 'wirevue/icons'
+import useForm from '@ryegaspar/wirevue/form'
+import useDatatable from '@ryegaspar/wirevue/datatable'
+import useFilters from '@ryegaspar/wirevue/filters'
+import iconOptions from '@ryegaspar/wirevue/icons'
 ```
 
 Both spellings resolve to the same bindings — `useForm` from the root is the same function as the
-default export of `wirevue/form`, and a `RequestError` caught from either is the same class, so an
+default export of `@ryegaspar/wirevue/form`, and a `RequestError` caught from either is the same class, so an
 `instanceof` check holds whichever way the helper was imported.
 
 The root entry has **no default export**: four modules each have one and a barrel can carry a
 single `default`, so every name it exports is a named export. The Vite plugin is not on it either
-— `wirevue/icons/vite` runs in Node, and reaching it through an entry the browser bundle imports
+— `@ryegaspar/wirevue/icons/vite` runs in Node, and reaching it through an entry the browser bundle imports
 would pull a build-time module into that bundle. It stays on its own subpath.
 
 ## Requirements
@@ -40,8 +40,8 @@ They are peers rather than dependencies on purpose. A nested copy of axios would
 object from the one the application configured, and the guarantee below would quietly stop
 holding.
 
-The Font Awesome packages are peers too, and **optional** — only `wirevue/icons` uses them, and an
-application that does not is not asked to install them. See [wirevue/icons](#wirevueicons).
+The Font Awesome packages are peers too, and **optional** — only `@ryegaspar/wirevue/icons` uses them, and an
+application that does not is not asked to install them. See [@ryegaspar/wirevue/icons](#ryegasparwirevueicons).
 
 ## Requests go through your default axios instance
 
@@ -72,10 +72,10 @@ const form = useForm({ email: '' }, { client: myAxiosInstance })
 const dt = useDatatable(route, {}, 'id', { client: myAxiosInstance })
 ```
 
-## wirevue/form
+## @ryegaspar/wirevue/form
 
 ```js
-import useForm from 'wirevue/form'
+import useForm from '@ryegaspar/wirevue/form'
 
 const form = useForm({
 	name: '',
@@ -124,7 +124,7 @@ reached the server carries status 0 and an empty body rather than nothing at all
 
 It extends `RequestError`, the normalised failure every module in this package reports — the
 datatable's `dtError` is one too — so `error instanceof RequestError` holds whichever module the
-failure came from, and a shared handler can take either. `wirevue/form` exports both names.
+failure came from, and a shared handler can take either. `@ryegaspar/wirevue/form` exports both names.
 
 To drive a request by hand, `form.post('/users').promise` settles for every outcome, validation
 included.
@@ -362,13 +362,13 @@ stores each message as a property under that key, so a field named `clear` would
 Only keys present at construction are ever submitted, so add every field up front, even the
 empty ones.
 
-## wirevue/datatable
+## @ryegaspar/wirevue/datatable
 
 A server-driven list: it holds the query parameters, asks for a page, and keeps the rows it got
 back so the call site can edit them in place after a save.
 
 ```js
-import useDatatable from 'wirevue/datatable'
+import useDatatable from '@ryegaspar/wirevue/datatable'
 import { index } from '@/routes/bookings'
 
 const dt = useDatatable(index, { sort: '-created_at' }, 'id')
@@ -550,7 +550,7 @@ the previous value would go on being sent.
 `setFilters` does the same without fetching, for seeding defaults during setup — going through
 `change` there would fire a second request before the first has landed.
 
-Both are what `wirevue/filters` drives; see below if you want the filter state held for you.
+Both are what `@ryegaspar/wirevue/filters` drives; see below if you want the filter state held for you.
 
 ### Infinite scroll
 
@@ -602,14 +602,14 @@ fast as the loading flag clears. Scrolling away and back asks again.
 Infinite scroll needs `meta.total` in the response. Without it there is no count to compare
 against, and the list ends after its first page.
 
-## wirevue/filters
+## @ryegaspar/wirevue/filters
 
 Filter state for a datatable: it holds what the controls are showing, decides which filters are
 active, and reloads the table when one settles.
 
 ```js
-import useDatatable from 'wirevue/datatable'
-import useFilters from 'wirevue/filters'
+import useDatatable from '@ryegaspar/wirevue/datatable'
+import useFilters from '@ryegaspar/wirevue/filters'
 import { index } from '@/routes/bookings'
 
 const dt = useDatatable(index, {}, 'id')
@@ -701,7 +701,7 @@ for a table nobody is looking at. Outside a component there is no unmount to hoo
 Values are watched deeply, so a control that mutates its array or object in place — pushing an id
 onto a selection rather than replacing it — reloads like any other change.
 
-## wirevue/icons
+## @ryegaspar/wirevue/icons
 
 A build step for Font Awesome: name the icons an application uses, and the plugin generates the
 module that imports them and registers them with the library. There is no `faicons.js` to
@@ -718,7 +718,7 @@ Add the plugin, and name the icons:
 
 ```js
 // vite.config.js
-import icons from 'wirevue/icons/vite'
+import icons from '@ryegaspar/wirevue/icons/vite'
 
 export default defineConfig({
 	plugins: [
@@ -758,7 +758,7 @@ list and nothing else.
 the spelling `include` takes. Spread it in and add what the application needs on top:
 
 ```js
-import icons, { starterIcons } from 'wirevue/icons/vite'
+import icons, { starterIcons } from '@ryegaspar/wirevue/icons/vite'
 
 icons({
 	include: [
@@ -770,7 +770,7 @@ icons({
 ```
 
 Nothing is applied on its own — leave it out and you get only the names you wrote. It ships from
-`wirevue/icons/vite` rather than `wirevue/icons` because it is configuration: it is read where the
+`@ryegaspar/wirevue/icons/vite` rather than `@ryegaspar/wirevue/icons` because it is configuration: it is read where the
 plugin is configured, and a browser bundle should never carry a few hundred strings it has no use
 for.
 
@@ -780,7 +780,7 @@ Reference the ambient declaration once, from a file your `tsconfig` already incl
 
 ```ts
 // env.d.ts
-/// <reference types="wirevue/icons/virtual" />
+/// <reference types="@ryegaspar/wirevue/icons/virtual" />
 ```
 
 ### Unknown names fail the build
@@ -796,11 +796,11 @@ Cannot build the icon library:
 
 ### Options for a picker
 
-`wirevue/icons` turns the arrays the generated module exports into a list to show a person:
+`@ryegaspar/wirevue/icons` turns the arrays the generated module exports into a list to show a person:
 
 ```js
 import { solidIcons, regularIcons, brandIcons } from 'virtual:wirevue/icons'
-import iconOptions from 'wirevue/icons'
+import iconOptions from '@ryegaspar/wirevue/icons'
 
 const options = iconOptions(solidIcons, regularIcons, brandIcons)
 ```

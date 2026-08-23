@@ -5,7 +5,7 @@
  * includes:
  *
  * ```ts
- * /// <reference types="wirevue/icons/virtual" />
+ * /// <reference types="@ryegaspar/wirevue/icons/virtual" />
  * ```
  *
  * There is no file behind the specifier — it is generated in memory on every dev start and every

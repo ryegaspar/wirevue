@@ -1,6 +1,6 @@
-# wirevue — migration
+# @ryegaspar/wirevue — migration
 
-Moving the escort app off its own `resources/js/Helpers/Form.ts` and onto `wirevue/form`.
+Moving the escort app off its own `resources/js/Helpers/Form.ts` and onto `@ryegaspar/wirevue/form`.
 
 **Deferred. Nothing here is scheduled.** The package side is ready — the bug list is clear, the
 breaking API changes have landed, and `npm run build` produces a `dist/` that resolves and
@@ -79,7 +79,7 @@ these leaves the field — and therefore `isDirty`, and therefore a Save button 
 until focus leaves.
 
 This predates the package and is unaffected by it, but it will surface the moment the app starts
-consuming `wirevue`, so record it before the sweep rather than debugging it during one.
+consuming `@ryegaspar/wirevue`, so record it before the sweep rather than debugging it during one.
 
 `InputText` and `Textarea` both write on every keystroke, so only the 16 `<InputNumber>` call
 sites are affected. Ten of those sit behind a dirtiness-gated button: `TransferModal`,

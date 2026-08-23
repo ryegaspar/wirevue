@@ -1,4 +1,4 @@
-# wirevue — TODO
+# @ryegaspar/wirevue — TODO
 
 A Vue 3 helper package for Laravel back ends, extracted from an existing app. **The form module
 is the first of several, not the whole package.** Everything below the "Package scope" section
@@ -23,7 +23,7 @@ turned up. `npm test` (254 across the three modules, 169 of them the form module
 deliberately, 33 of them the form module's; see the ESLint item.
 
 **It builds and it is importable.** `npm run build` emits `dist/form/index.js` plus its
-declarations, and `wirevue/form` resolves and typechecks from a consumer package outside this
+declarations, and `@ryegaspar/wirevue/form` resolves and typechecks from a consumer package outside this
 repo. See Packaging for what was verified rather than assumed.
 
 **The breaking API changes are done.** The `Errors` dual-storage collapse (which took the
@@ -44,7 +44,7 @@ entry: it was built, and reverted for having no call site.
 
 **`useDatatable` and `useFilters` are extracted, each with its own page** —
 `documentation/usedatatable.md` and `documentation/usefilters.md`. Both are published, as
-`wirevue/datatable` and `wirevue/filters`, and neither page has anything open. The dependency
+`@ryegaspar/wirevue/datatable` and `@ryegaspar/wirevue/filters`, and neither page has anything open. The dependency
 question each raised — PrimeVue's event types, `@vueuse/core`'s `watchDebounced` — is closed the
 same way, by inlining rather than declaring a package-wide peer for one module's want. What stays
 here is the layout they land in, which is settled and package-wide.
@@ -61,9 +61,9 @@ nothing left below is one. What remains, none of it blocking, in rough order of 
 
 ## Package scope
 
-**Settled: the package is named `wirevue`, and it will carry more than the form helper.**
-`useDatatable` is the second module, published as `wirevue/datatable`, and `useFilters` the
-third, as `wirevue/filters`; each has its own page, `documentation/usedatatable.md` and
+**Settled: the package is named `@ryegaspar/wirevue`, and it will carry more than the form helper.**
+`useDatatable` is the second module, published as `@ryegaspar/wirevue/datatable`, and `useFilters` the
+third, as `@ryegaspar/wirevue/filters`; each has its own page, `documentation/usedatatable.md` and
 `documentation/usefilters.md`.
 
 What stays here is the layout every module lands in. It is cheap now and expensive after the first
@@ -72,8 +72,8 @@ publish, because anything that imports the package pins it along with the `expor
 - [x] **Directory layout.** One directory per module, each with its own `index.ts` as the entry:
       `src/form/{Form,Errors,index}.ts`, with `src/index.ts` re-exporting them.
 - [x] **One entry or subpaths. Settled: both, subpaths first.** Every runtime helper is a named
-      export of `wirevue`, and each module is also its own subpath —
-      `import useForm from 'wirevue/form'` and `import { useForm } from 'wirevue'` are the same
+      export of `@ryegaspar/wirevue`, and each module is also its own subpath —
+      `import useForm from '@ryegaspar/wirevue/form'` and `import { useForm } from '@ryegaspar/wirevue'` are the same
       binding. **This reverses the original decision, which was subpaths only.** The reason given
       for it was that a root barrel drags each module's types into consumers who never import
       that module — `useDatatable` needs a PrimeVue type and the form module does not. That
@@ -84,10 +84,10 @@ publish, because anything that imports the package pins it along with the `expor
 
       What the root entry deliberately leaves out:
 
-      - **The Vite plugin.** `wirevue/icons/vite` runs in Node — it reads the filesystem and
+      - **The Vite plugin.** `@ryegaspar/wirevue/icons/vite` runs in Node — it reads the filesystem and
         imports Vite's own types. Reaching it through an entry a browser bundle imports would put
         a build-time module in the application bundle, so it stays on its own subpath. Same for
-        `wirevue/icons/virtual`, which is an ambient `declare module` and cannot travel through a
+        `@ryegaspar/wirevue/icons/virtual`, which is an ambient `declare module` and cannot travel through a
         barrel at all.
       - **A default export.** Four modules each have one and a barrel carries a single `default`,
         so choosing between them would make one helper's import shape differ from the other three
@@ -104,7 +104,7 @@ publish, because anything that imports the package pins it along with the `expor
       that use it rather than under a subpath of its own.** `RequestError` and the normaliser
       under it are the first of it: `FormError` extends the class and the datatable reports a
       failed load as one, and both entries re-export it, so a call site names the type through a
-      module it already imports and `wirevue/shared` stays unexported. One class rather than a
+      module it already imports and `@ryegaspar/wirevue/shared` stays unexported. One class rather than a
       copy per module is the point — two would leave `instanceof` false for whichever half a
       check was not written against — so the Vite output gives the shared code a single chunk,
       `output.chunkFileNames` puts it on the path its declarations already mirror, and a consumer
@@ -114,7 +114,7 @@ publish, because anything that imports the package pins it along with the `expor
 - [x] **Peer dependencies are package-wide; npm has no per-module notion. Settled: no peer is
       added for a type — or a utility — one module wants.** The datatable module states the table
       event and the route it needs as its own shapes, and the filters module inlines the
-      debounced watch it used to import, so a consumer that only imports `wirevue/form` is never
+      debounced watch it used to import, so a consumer that only imports `@ryegaspar/wirevue/form` is never
       asked for a UI library or a utility library. `peerDependenciesMeta` was the alternative and
       was not taken. See `documentation/usedatatable.md`, including the check that the inlined
       shapes still accept the real ones, and `documentation/usefilters.md`.
@@ -540,8 +540,8 @@ Painful to change once published.
       needs `types` first) plus `./package.json`, `files: ["dist"]`, and `sideEffects: false`.
       There is a `.` entry now as well, and still no `main`, `module` or root `types`: those are
       the fields a resolver that ignores `exports` reads, and such a resolver could never have
-      found the subpaths either — `wirevue/form` under `moduleResolution: node10` looks for
-      `wirevue/form/index.d.ts`, which the package does not ship. Adding them would advertise
+      found the subpaths either — `@ryegaspar/wirevue/form` under `moduleResolution: node10` looks for
+      `@ryegaspar/wirevue/form/index.d.ts`, which the package does not ship. Adding them would advertise
       support for a resolver the rest of the package does not have. `prepack` runs the build, so a
       tarball can never ship a stale `dist`.
 - [x] `.d.ts` output via `tsc -p tsconfig.build.json` — `emitDeclarationOnly` with `rootDir: src`
@@ -549,11 +549,11 @@ Painful to change once published.
       Vite output. `vue-tsc` was never needed: it exists to pull types out of `.vue` SFCs and
       this package has none.
 - [x] **Resolution proved, not assumed.** A throwaway consumer package outside this repo, with
-      `wirevue`, `axios` and `vue` installed into its `node_modules`, resolves `wirevue/form` at
+      `@ryegaspar/wirevue`, `axios` and `vue` installed into its `node_modules`, resolves `@ryegaspar/wirevue/form` at
       runtime under plain `node` (default export callable, fields spliced on, dirtiness live) and
       typechecks against the shipped `.d.ts` under `moduleResolution: bundler` — including the
       chained handlers and `form.errors.name`. The root entry was proved the same way when it was
-      added: every helper callable as a named import of `wirevue`, and `useForm`, `RequestError`
+      added: every helper callable as a named import of `@ryegaspar/wirevue`, and `useForm`, `RequestError`
       from the form module and `RequestError` from the datatable module each identical to the
       binding its subpath hands out, so `instanceof` holds across both spellings. A subpath with
       no `exports` entry still fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`. `npm pack --dry-run`
@@ -612,7 +612,7 @@ Painful to change once published.
       `axios.defaults`. Then the API: submitting, the four outcome handlers as a table, options,
       errors, dirtiness. Two caveats a reader would otherwise hit as bugs: the reserved names a
       field cannot use, and that `isDirty` can only be as live as whatever writes to the field.
-- [x] Package name: **`wirevue`**, settled. `private: true` stays for now — it blocks only
+- [x] Package name: **`@ryegaspar/wirevue`**, settled. `private: true` stays for now — it blocks only
       `npm publish`, not a `file:` or workspace install, so local consumption is available
       throughout. Drop it when there is a build worth publishing.
 
