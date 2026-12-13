@@ -6,3 +6,5 @@ coverage/
 *.tgz
 CLAUDE.md
 documentation/
+.yarn/
+.idea/
