@@ -446,7 +446,7 @@ Every one of these is readonly — the composable writes them, the template read
 |------------------|-------------------------|-----------------------------------------|
 | `dtData`         | `Ref<T[]>`              | The rows currently on screen            |
 | `dtLoading`      | `Ref<boolean>`          | Whether a request is in flight          |
-| `dtTotalRecords` | `Ref<number \| null>`   | The count the last response reported    |
+| `dtTotalRecords` | `Ref<number \| null>`   | The count the last response reported, adjusted as rows are inserted or removed |
 | `dtNumRows`      | `Ref<number>`           | The page size the next request will use |
 | `dtParams`       | `Record<string, any>`   | The live query parameters               |
 | `dtExtra`        | `Ref<object>`           | Whatever the envelope carried beside the page |

@@ -24,9 +24,9 @@ const rows = () => [
 ]
 
 /** A loaded table, which is the state every row edit below starts from. */
-async function table() {
+async function table(total = 2) {
 	const { route } = createRoute()
-	const { client } = createClient(async () => page(rows()))
+	const { client } = createClient(async () => page(rows(), total))
 	const dt = useDatatable<Record_>(route, {}, 'id', { client })
 
 	await flush()
@@ -78,6 +78,50 @@ describe('adding and removing rows', () => {
 		dt.removeRowAt(0)
 
 		expect(dt.dtData.value.map(row => row.id)).toEqual([ 2 ])
+	})
+
+	it('lowers the total when a row is removed', async () => {
+		const dt = await table(42)
+
+		dt.removeRowAt(0)
+
+		expect(dt.dtTotalRecords.value).toBe(41)
+	})
+
+	it('raises the total when a row is inserted', async () => {
+		const dt = await table(42)
+
+		dt.insertRowAt(0, {
+			id: 3,
+			name: 'Katherine'
+		})
+
+		expect(dt.dtTotalRecords.value).toBe(43)
+	})
+
+	it('keeps the total when there is no row at the index', async () => {
+		const dt = await table(42)
+
+		dt.removeRowAt(9)
+
+		expect(dt.dtTotalRecords.value).toBe(42)
+	})
+
+	it('leaves an unknown total unknown', async () => {
+		const { route } = createRoute()
+		const { client } = createClient(async () => ({ data: { data: rows() } }))
+		const dt = useDatatable<Record_>(route, {}, 'id', { client })
+
+		await flush()
+
+		dt.insertRowAt(0, {
+			id: 3,
+			name: 'Katherine'
+		})
+		expect(dt.dtTotalRecords.value).toBeNull()
+
+		dt.removeRowAt(0)
+		expect(dt.dtTotalRecords.value).toBeNull()
 	})
 })
 

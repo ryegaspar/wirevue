@@ -436,12 +436,22 @@ function useDatatable<T extends DataRow = DataRow>(
 		}
 	}
 
+	/** Keeps the total in step with a row added or removed here. An unknown total stays unknown. */
+	function adjustTotal(by: number): void {
+		if (dtTotalRecords.value !== null) {
+			dtTotalRecords.value += by
+		}
+	}
+
 	function removeRowAt(index: number): void {
-		dtData.value.splice(index, 1)
+		const removed = dtData.value.splice(index, 1)
+
+		adjustTotal(-removed.length)
 	}
 
 	function insertRowAt(index: number, data: T, animate = false): void {
 		dtData.value.splice(index, 0, data as unknown as typeof dtData.value[number])
+		adjustTotal(1)
 
 		if (animate) {
 			animateRow(dtData.value[index] as unknown as UnwrapRef<T>)
